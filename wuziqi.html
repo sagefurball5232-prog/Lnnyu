@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>五子棋</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1a1f3a 0%, #2d1b4e 50%, #1a1f3a 100%);
+    color: #f0f0f0;
+    min-height: 100vh;
+  }
+
+  /* ============ 屏幕切换 ============ */
+  .screen { display: none; min-height: 100vh; padding: 32px 16px; }
+  .screen.active { display: flex; flex-direction: column; align-items: center; }
+
+  .lobby-card, .form-card {
+    width: 100%;
+    max-width: 420px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px;
+    padding: 32px;
+    backdrop-filter: blur(10px);
+    margin-top: 24px;
+  }
+  .title {
+    font-size: 36px;
+    margin: 0 0 4px;
+    background: linear-gradient(90deg, #ffd700, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-align: center;
+  }
+  .subtitle { text-align: center; color: #b8b8d0; font-size: 14px; margin: 0 0 24px; }
+
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: linear-gradient(90deg, #ffd700, #ff8c42);
+    color: #1a1f3a;
+    border: 0;
+    border-radius: 24px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: filter 0.2s;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(1.1); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.secondary {
+    background: rgba(255,255,255,0.08);
+    color: #ddd;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .btn.secondary:hover:not(:disabled) {
+    background: rgba(255,255,255,0.15);
+    border-color: rgba(255,215,0,0.4);
+  }
+  .btn.danger {
+    background: rgba(255,80,80,0.15);
+    color: #ff8080;
+    border: 1px solid rgba(255,80,80,0.3);
+  }
+
+  .input {
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 12px;
+    background: rgba(0,0,0,0.25);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 10px;
+    color: #fff;
+    font-size: 16px;
+    text-align: center;
+    letter-spacing: 4px;
+  }
+  .input::placeholder { color: #888; letter-spacing: 0; }
+  .input.name { letter-spacing: 0; text-align: left; }
+
+  .group-label {
+    font-size: 12px;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 18px 0 8px;
+  }
+
+  .room-code {
+    font-size: 40px;
+    letter-spacing: 10px;
+    font-weight: bold;
+    color: #ffd700;
+    text-align: center;
+    margin: 12px 0;
+    text-shadow: 0 0 24px rgba(255,215,0,0.3);
+  }
+  .player-list { margin: 16px 0; }
+  .player-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: rgba(0,0,0,0.2);
+    border-radius: 10px;
+    margin-bottom: 8px;
+  }
+  .player-row.empty { opacity: 0.4; }
+  .stone-mini {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .stone-mini.black { background: radial-gradient(circle at 30% 30%, #555, #000); box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+  .stone-mini.white { background: radial-gradient(circle at 30% 30%, #fff, #bbb); box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+  .player-name { font-weight: bold; flex: 1; }
+  .player-tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255,215,0,0.15); color: #ffd700; border: 1px solid rgba(255,215,0,0.25); }
+
+  /* ============ 对局界面 ============ */
+  .game-screen {
+    padding: 24px 16px;
+  }
+  .app-row {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+  }
+
+  .board-wrap {
+    background: linear-gradient(135deg, #d9a566, #b07f3c);
+    padding: 18px;
+    border-radius: 16px;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.5);
+    position: relative;
+  }
+  #board { display: block; cursor: crosshair; border-radius: 4px; }
+  .board-wrap.locked #board { cursor: not-allowed; }
+
+  .overlay {
+    position: absolute;
+    inset: 18px;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    border-radius: 4px;
+    color: #fff;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 {
+    font-size: 36px;
+    margin: 0 0 8px;
+    background: linear-gradient(90deg, #ffd700, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .overlay p { margin: 0 0 20px; color: #ddd; }
+  .overlay .btn-row { display: flex; gap: 10px; }
+  .overlay .btn-row button {
+    padding: 10px 20px;
+    border-radius: 20px;
+    border: 0;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  .overlay .btn-row .again {
+    background: linear-gradient(90deg, #ffd700, #ff8c42);
+    color: #1a1f3a;
+  }
+  .overlay .btn-row .leave {
+    background: rgba(255,255,255,0.15);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.25);
+  }
+
+  .panel {
+    width: 260px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px;
+    padding: 20px;
+    backdrop-filter: blur(10px);
+  }
+  .panel h1 {
+    margin: 0 0 4px;
+    font-size: 24px;
+    background: linear-gradient(90deg, #ffd700, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .panel .sub { color: #b8b8d0; font-size: 13px; margin: 0 0 16px; }
+  .room-bar {
+    background: rgba(0,0,0,0.2);
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: #b8b8d0;
+    display: flex;
+    justify-content: space-between;
+  }
+  .room-bar b { color: #ffd700; letter-spacing: 2px; }
+
+  .status {
+    padding: 14px;
+    background: rgba(0,0,0,0.25);
+    border-radius: 12px;
+    margin-bottom: 14px;
+  }
+  .turn-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .turn-label { font-size: 15px; font-weight: bold; }
+  .turn-sub { font-size: 12px; color: #b8b8d0; }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #b8b8d0;
+    margin-top: 6px;
+  }
+
+  .actions { display: flex; flex-direction: column; gap: 8px; }
+  .actions button {
+    padding: 10px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    color: #ddd;
+    border-radius: 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .actions button:hover:not(:disabled) {
+    background: rgba(255,255,255,0.15);
+    border-color: rgba(255,215,0,0.4);
+  }
+  .actions button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .actions .primary {
+    background: linear-gradient(90deg, #ffd700, #ff8c42);
+    color: #1a1f3a;
+    border: 0;
+    font-weight: bold;
+  }
+
+  .hint {
+    margin-top: 14px;
+    font-size: 12px;
+    color: #888;
+    line-height: 1.5;
+    text-align: center;
+  }
+
+  .err {
+    color: #ff8080;
+    font-size: 13px;
+    text-align: center;
+    margin: 8px 0 0;
+    min-height: 18px;
+  }
+
+  @media (max-width: 720px) {
+    .app-row { flex-direction: column-reverse; align-items: center; }
+    .panel { width: 100%; max-width: 480px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================== 大厅 ================== -->
+<div class="screen active" id="screen-lobby">
+  <div class="lobby-card">
+    <h1 class="title">五子棋</h1>
+    <p class="subtitle">15×15 经典对弈</p>
+
+    <div class="group-label">单人</div>
+    <button class="btn secondary" onclick="startSolo('ai-easy')">简单 AI</button>
+    <button class="btn secondary" onclick="startSolo('ai-hard')">强力 AI</button>
+    <button class="btn secondary" onclick="startSolo('pvp-local')">本地双人</button>
+
+    <div class="group-label">联机对战</div>
+    <button class="btn" onclick="goCreate()">创建房间</button>
+    <button class="btn secondary" onclick="goJoin()">加入房间</button>
+  </div>
+</div>
+
+<!-- ================== 加入房间 ================== -->
+<div class="screen" id="screen-join">
+  <div class="form-card">
+    <h1 class="title">加入房间</h1>
+    <p class="subtitle">输入 4 位房间号</p>
+    <input class="input name" id="nameJoin" placeholder="你的昵称" maxlength="10">
+    <input class="input" id="codeInput" placeholder="0000" maxlength="4" inputmode="numeric">
+    <button class="btn" onclick="joinRoom()">加入</button>
+    <button class="btn secondary" onclick="show('lobby')">返回</button>
+    <div class="err" id="joinErr"></div>
+  </div>
+</div>
+
+<!-- ================== 创建房间 ================== -->
+<div class="screen" id="screen-create">
+  <div class="form-card">
+    <h1 class="title">创建房间</h1>
+    <p class="subtitle">设置你的昵称</p>
+    <input class="input name" id="nameCreate" placeholder="你的昵称" maxlength="10">
+    <button class="btn" onclick="createRoom()">创建</button>
+    <button class="btn secondary" onclick="show('lobby')">返回</button>
+    <div class="err" id="createErr"></div>
+  </div>
+</div>
+
+<!-- ================== 房间等待 ================== -->
+<div class="screen" id="screen-room">
+  <div class="form-card">
+    <h1 class="title">房间</h1>
+    <p class="subtitle">把房间号告诉朋友</p>
+    <div class="room-code" id="roomCodeDisplay">----</div>
+    <div class="player-list" id="playerList"></div>
+    <button class="btn" id="startBtn" onclick="startGame()" disabled>等待玩家加入…</button>
+    <button class="btn danger" onclick="leaveRoom()">离开房间</button>
+  </div>
+</div>
+
+<!-- ================== 对局 ================== -->
+<div class="screen game-screen" id="screen-game">
+  <div class="app-row">
+
+    <div class="board-wrap" id="boardWrap">
+      <canvas id="board" width="560" height="560"></canvas>
+      <div class="overlay" id="overlay">
+        <h2 id="winText">黑棋胜！</h2>
+        <p id="winSub">五子连珠</p>
+        <div class="btn-row">
+          <button class="again" id="againBtn" onclick="playAgain()">再来一局</button>
+          <button class="leave" onclick="leaveGame()">退出</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h1>五子棋</h1>
+      <p class="sub" id="modeLabel">人机对战</p>
+
+      <div class="room-bar" id="roomBar" style="display:none;">
+        <span>房间号</span>
+        <b id="roomBarCode">----</b>
+      </div>
+
+      <div class="status">
+        <div class="turn-row">
+          <div class="stone-mini black" id="turnStone"></div>
+          <div>
+            <div class="turn-label" id="turnLabel">黑棋落子</div>
+            <div class="turn-sub" id="turnSub">你的回合</div>
+          </div>
+        </div>
+        <div class="info-row">
+          <span>步数</span>
+          <span id="moveCount">0</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="restartBtn" class="primary" onclick="restartLocal()">重新开始</button>
+        <button id="undoBtn" onclick="undo()">悔棋</button>
+        <button onclick="leaveGame()">离开</button>
+      </div>
+
+      <div class="hint">黑棋先行 · 横竖斜任意方向五子连珠即胜</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* =============== Firebase 配置（共用华容道项目） =============== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA7iqaOcQMGwAdBkNqUtmFKqyq7tXSkoRQ",
+  databaseURL: "https://lnnyu-82aac-default-rtdb.asia-southeast1.firebasedatabase.app",
+};
+const DB_URL = (FIREBASE_CONFIG.databaseURL || '').replace(/\/$/, '');
+
+async function fbSet(path, data) {
+  const r = await fetch(`${DB_URL}/${path}.json`, {
+    method: 'PUT', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) throw new Error(`PUT ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbGet(path) {
+  const r = await fetch(`${DB_URL}/${path}.json`);
+  if (!r.ok) throw new Error(`GET ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbUpdate(path, data) {
+  const r = await fetch(`${DB_URL}/${path}.json`, {
+    method: 'PATCH', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) throw new Error(`PATCH ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbRemove(path) {
+  const r = await fetch(`${DB_URL}/${path}.json`, { method: 'DELETE' });
+  if (!r.ok) throw new Error(`DELETE ${path} 失败: ${r.status}`);
+  return r.json();
+}
+
+/* =============== 全局状态 =============== */
+const SIZE = 15, CELL = 36, MARGIN = 20;
+const BOARD_PX = MARGIN * 2 + (SIZE - 1) * CELL;
+const BLACK = 1, WHITE = 2;
+
+const myId = 'p_' + Math.random().toString(36).slice(2, 10);
+let playerName = localStorage.getItem('wuziqi_name') || '';
+
+let mode = 'ai-easy';          // ai-easy | ai-hard | pvp-local | online
+let board, currentPlayer, moves, gameOver, aiThinking;
+let winLine = null;
+
+// 联机
+let roomCode = '';
+let isHost = false;
+let myColor = null;            // 'black' | 'white'
+let roomData = null;
+let roomPollId = null;
+let lastSig = '';
+let lastAppliedMoveCount = 0;
+
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+/* =============== 屏幕切换 =============== */
+function show(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+}
+
+/* =============== 单人/本地双人入口 =============== */
+function startSolo(m) {
+  mode = m;
+  stopPolling();
+  roomCode = ''; myColor = null; isHost = false;
+  document.getElementById('roomBar').style.display = 'none';
+  document.getElementById('restartBtn').style.display = '';
+  document.getElementById('modeLabel').textContent =
+    m === 'ai-easy' ? '简单 AI' : m === 'ai-hard' ? '强力 AI' : '本地双人';
+  initGameState();
+  show('game');
+  updateUI();
+  draw();
+}
+
+/* =============== 联机：创建/加入 =============== */
+function goCreate() {
+  document.getElementById('nameCreate').value = playerName;
+  document.getElementById('createErr').textContent = '';
+  show('create');
+}
+function goJoin() {
+  document.getElementById('nameJoin').value = playerName;
+  document.getElementById('codeInput').value = '';
+  document.getElementById('joinErr').textContent = '';
+  show('join');
+}
+
+async function createRoom() {
+  const errEl = document.getElementById('createErr');
+  errEl.textContent = '';
+  const name = (document.getElementById('nameCreate').value || '').trim() || '玩家';
+  playerName = name; localStorage.setItem('wuziqi_name', name);
+  roomCode = String(Math.floor(1000 + Math.random() * 9000));
+  isHost = true;
+  myColor = 'black';   // 房主执黑
+  try {
+    await fbSet('wuziqi_rooms/' + roomCode, {
+      status: 'waiting',
+      host: myId,
+      createdAt: Date.now(),
+      players: {
+        [myId]: { name, color: 'black', joinedAt: Date.now() }
+      },
+      moves: [],
+      winner: null,
+    });
+    startPolling();
+    show('room');
+    document.getElementById('roomCodeDisplay').textContent = roomCode;
+    renderRoomScreen();
+  } catch (e) {
+    errEl.textContent = '创建失败：' + (e.message || e);
+  }
+}
+
+async function joinRoom() {
+  const errEl = document.getElementById('joinErr');
+  errEl.textContent = '';
+  const name = (document.getElementById('nameJoin').value || '').trim() || '玩家';
+  const code = (document.getElementById('codeInput').value || '').trim();
+  if (code.length !== 4) { errEl.textContent = '请输入 4 位房间号'; return; }
+  playerName = name; localStorage.setItem('wuziqi_name', name);
+  try {
+    const data = await fbGet('wuziqi_rooms/' + code);
+    if (!data) { errEl.textContent = '房间不存在'; return; }
+    if (data.status !== 'waiting') { errEl.textContent = '房间已开始或已结束'; return; }
+    const players = data.players || {};
+    const ids = Object.keys(players);
+    if (ids.length >= 2 && !players[myId]) { errEl.textContent = '房间已满'; return; }
+    // 决定颜色：找一个未被占用的
+    const takenColors = ids.filter(id => id !== myId).map(id => players[id].color);
+    myColor = takenColors.includes('black') ? 'white' : 'black';
+    roomCode = code; isHost = (data.host === myId);
+    await fbSet(`wuziqi_rooms/${roomCode}/players/${myId}`, {
+      name, color: myColor, joinedAt: Date.now()
+    });
+    startPolling();
+    show('room');
+    document.getElementById('roomCodeDisplay').textContent = roomCode;
+  } catch (e) {
+    errEl.textContent = '加入失败：' + (e.message || e);
+  }
+}
+
+async function leaveRoom() {
+  stopPolling();
+  if (roomCode) {
+    try {
+      if (isHost) await fbRemove('wuziqi_rooms/' + roomCode);
+      else await fbRemove(`wuziqi_rooms/${roomCode}/players/${myId}`);
+    } catch (e) {}
+  }
+  roomCode = ''; myColor = null; isHost = false; roomData = null;
+  show('lobby');
+}
+
+/* =============== 轮询同步 =============== */
+function startPolling() {
+  if (roomPollId) clearInterval(roomPollId);
+  lastSig = '';
+  const poll = async () => {
+    if (!roomCode) return;
+    try {
+      const data = await fbGet('wuziqi_rooms/' + roomCode);
+      const sig = JSON.stringify(data);
+      if (sig !== lastSig) {
+        lastSig = sig;
+        onRoomUpdate(data);
+      }
+    } catch (e) { /* 网络偶发 */ }
+  };
+  poll();
+  roomPollId = setInterval(poll, 1500);
+}
+function stopPolling() {
+  if (roomPollId) { clearInterval(roomPollId); roomPollId = null; }
+}
+
+function onRoomUpdate(data) {
+  if (!data) {
+    // 房间被清掉了
+    if (mode === 'online') {
+      alert('房间已关闭');
+      leaveGame();
+    }
+    return;
+  }
+  roomData = data;
+  // 我自己的颜色（防止刷新或者重连丢失）
+  if (data.players && data.players[myId]) myColor = data.players[myId].color;
+
+  if (document.getElementById('screen-room').classList.contains('active')) {
+    renderRoomScreen();
+    // 房主可见 status==playing 自动跳过去
+    if (data.status === 'playing') enterOnlineGame();
+  } else if (document.getElementById('screen-game').classList.contains('active')) {
+    if (mode !== 'online') return;
+    syncMovesFromRoom();
+    // 对方退出？
+    const players = data.players || {};
+    if (Object.keys(players).length < 2 && data.status === 'playing') {
+      // 对方掉线，但不强制踢出，给个提示
+    }
+  } else if (data.status === 'playing' && mode === 'online') {
+    // 极少见情形
+    enterOnlineGame();
+  }
+}
+
+function renderRoomScreen() {
+  if (!roomData) return;
+  const players = roomData.players || {};
+  const list = document.getElementById('playerList');
+  list.innerHTML = '';
+  // 黑先白后展示
+  const ordered = Object.values(players).sort((a,b) => (a.color === 'black' ? -1 : 1));
+  for (const p of ordered) {
+    const row = document.createElement('div');
+    row.className = 'player-row';
+    row.innerHTML = `
+      <div class="stone-mini ${p.color}"></div>
+      <div class="player-name">${escapeHtml(p.name)}</div>
+      ${p.color === 'black' ? '<div class="player-tag">先手</div>' : ''}
+    `;
+    list.appendChild(row);
+  }
+  // 占位
+  const count = ordered.length;
+  for (let i = count; i < 2; i++) {
+    const row = document.createElement('div');
+    row.className = 'player-row empty';
+    row.innerHTML = `<div class="stone-mini ${i === 0 ? 'black' : 'white'}"></div><div class="player-name">等待加入…</div>`;
+    list.appendChild(row);
+  }
+  // 开始按钮
+  const startBtn = document.getElementById('startBtn');
+  if (isHost) {
+    if (count >= 2) {
+      startBtn.disabled = false;
+      startBtn.textContent = '开始对局';
+    } else {
+      startBtn.disabled = true;
+      startBtn.textContent = '等待玩家加入…';
+    }
+  } else {
+    startBtn.disabled = true;
+    startBtn.textContent = count >= 2 ? '等待房主开始…' : '等待玩家加入…';
+  }
+}
+
+async function startGame() {
+  if (!isHost) return;
+  try {
+    await fbUpdate('wuziqi_rooms/' + roomCode, { status: 'playing', startedAt: Date.now() });
+    enterOnlineGame();
+  } catch (e) {
+    alert('开始失败：' + (e.message || e));
+  }
+}
+
+function enterOnlineGame() {
+  mode = 'online';
+  document.getElementById('roomBar').style.display = '';
+  document.getElementById('roomBarCode').textContent = roomCode;
+  document.getElementById('restartBtn').style.display = 'none'; // 联机不许任意重开
+  document.getElementById('modeLabel').textContent = '联机对战 · 你执' + (myColor === 'black' ? '黑' : '白');
+  initGameState();
+  lastAppliedMoveCount = 0;
+  syncMovesFromRoom();
+  show('game');
+  updateUI();
+  draw();
+}
+
+function syncMovesFromRoom() {
+  if (!roomData) return;
+  const rmoves = roomData.moves || [];
+  // 若 firebase 上比本地少（房主清空了），重置
+  if (rmoves.length < lastAppliedMoveCount) {
+    initGameState();
+    lastAppliedMoveCount = 0;
+  }
+  while (lastAppliedMoveCount < rmoves.length) {
+    const m = rmoves[lastAppliedMoveCount];
+    applyMoveLocal(m.x, m.y, m.color === 'black' ? BLACK : WHITE, /*remote*/ true);
+    lastAppliedMoveCount++;
+  }
+  // 同步胜负
+  if (roomData.winner && !gameOver) {
+    gameOver = true;
+    winLine = roomData.winLine || null;
+    draw();
+    if (roomData.winner === 'draw') showDraw();
+    else showWin(roomData.winner === 'black' ? BLACK : WHITE);
+  }
+  updateUI();
+}
+
+/* =============== 游戏核心 =============== */
+canvas.width = BOARD_PX;
+canvas.height = BOARD_PX;
+
+function initGameState() {
+  board = Array.from({length: SIZE}, () => Array(SIZE).fill(0));
+  currentPlayer = BLACK;
+  moves = [];
+  gameOver = false;
+  aiThinking = false;
+  winLine = null;
+  hideOverlay();
+}
+
+function restartLocal() {
+  if (mode === 'online') return;
+  initGameState();
+  draw();
+  updateUI();
+}
+
+/* ---- 绘制 ---- */
+function draw(lastMove = null) {
+  ctx.fillStyle = '#e6b77a';
+  ctx.fillRect(0, 0, BOARD_PX, BOARD_PX);
+  const grad = ctx.createLinearGradient(0, 0, BOARD_PX, BOARD_PX);
+  grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.08)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, BOARD_PX, BOARD_PX);
+
+  ctx.strokeStyle = '#3a2a18';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < SIZE; i++) {
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, MARGIN + i * CELL);
+    ctx.lineTo(MARGIN + (SIZE - 1) * CELL, MARGIN + i * CELL);
+    ctx.moveTo(MARGIN + i * CELL, MARGIN);
+    ctx.lineTo(MARGIN + i * CELL, MARGIN + (SIZE - 1) * CELL);
+    ctx.stroke();
+  }
+  const stars = [[3,3],[11,3],[7,7],[3,11],[11,11]];
+  ctx.fillStyle = '#3a2a18';
+  for (const [x,y] of stars) {
+    ctx.beginPath();
+    ctx.arc(MARGIN + x * CELL, MARGIN + y * CELL, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (let y = 0; y < SIZE; y++)
+    for (let x = 0; x < SIZE; x++)
+      if (board[y][x]) drawStone(x, y, board[y][x]);
+
+  const last = lastMove || (moves.length ? [moves[moves.length-1][0], moves[moves.length-1][1]] : null);
+  if (last && !winLine) {
+    ctx.strokeStyle = '#e74c3c';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(MARGIN + last[0] * CELL, MARGIN + last[1] * CELL, 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (winLine) {
+    ctx.strokeStyle = '#ff3b3b';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(MARGIN + winLine[0][0] * CELL, MARGIN + winLine[0][1] * CELL);
+    ctx.lineTo(MARGIN + winLine[1][0] * CELL, MARGIN + winLine[1][1] * CELL);
+    ctx.stroke();
+  }
+}
+
+function drawStone(x, y, color) {
+  const cx = MARGIN + x * CELL, cy = MARGIN + y * CELL;
+  const r = CELL * 0.42;
+  ctx.beginPath();
+  ctx.arc(cx + 1, cy + 2, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fill();
+  const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+  if (color === BLACK) { g.addColorStop(0, '#5a5a5a'); g.addColorStop(1, '#0a0a0a'); }
+  else { g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#bdbdbd'); }
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/* ---- 点击落子 ---- */
+canvas.addEventListener('click', (e) => {
+  if (gameOver || aiThinking) return;
+  if (!canIPlaceNow()) return;
+  const rect = canvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const py = (e.clientY - rect.top) * (canvas.height / rect.height);
+  const x = Math.round((px - MARGIN) / CELL);
+  const y = Math.round((py - MARGIN) / CELL);
+  if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return;
+  if (board[y][x]) return;
+
+  if (mode === 'online') {
+    placeOnline(x, y);
+  } else {
+    applyMoveLocal(x, y, currentPlayer, false);
+  }
+});
+
+function canIPlaceNow() {
+  if (mode === 'ai-easy' || mode === 'ai-hard') return currentPlayer === BLACK;
+  if (mode === 'pvp-local') return true;
+  if (mode === 'online') {
+    const myCol = myColor === 'black' ? BLACK : WHITE;
+    return currentPlayer === myCol;
+  }
+  return false;
+}
+
+function applyMoveLocal(x, y, color, remote) {
+  if (board[y][x]) return;
+  board[y][x] = color;
+  moves.push([x, y, color]);
+  const win = checkWin(x, y, color);
+  if (win) {
+    winLine = win;
+    gameOver = true;
+    draw();
+    showWin(color);
+    updateUI();
+    if (!remote && mode === 'online') broadcastMoveAndWin(x, y, color, win);
+    return;
+  }
+  if (moves.length === SIZE * SIZE) {
+    gameOver = true;
+    draw();
+    showDraw();
+    updateUI();
+    if (!remote && mode === 'online') broadcastMoveAndWin(x, y, color, null, true);
+    return;
+  }
+  currentPlayer = color === BLACK ? WHITE : BLACK;
+  draw();
+  updateUI();
+
+  if (!remote && mode === 'online') broadcastMove(x, y, color);
+
+  if (!gameOver && (mode === 'ai-easy' || mode === 'ai-hard') && currentPlayer === WHITE) {
+    aiThinking = true;
+    updateUI();
+    setTimeout(() => {
+      const [ax, ay] = aiMove();
+      aiThinking = false;
+      applyMoveLocal(ax, ay, WHITE, false);
+    }, 220);
+  }
+}
+
+async function placeOnline(x, y) {
+  // 乐观本地下子，同时写 firebase
+  applyMoveLocal(x, y, currentPlayer, false);
+}
+async function broadcastMove(x, y, color) {
+  if (!roomCode) return;
+  try {
+    const rmoves = (roomData && roomData.moves) || [];
+    const next = rmoves.concat([{ x, y, color: color === BLACK ? 'black' : 'white', by: myId }]);
+    await fbUpdate('wuziqi_rooms/' + roomCode, { moves: next });
+    lastAppliedMoveCount = next.length;
+    if (roomData) roomData.moves = next;
+  } catch (e) {
+    console.error('落子同步失败', e);
+  }
+}
+async function broadcastMoveAndWin(x, y, color, win, isDraw) {
+  if (!roomCode) return;
+  try {
+    const rmoves = (roomData && roomData.moves) || [];
+    const next = rmoves.concat([{ x, y, color: color === BLACK ? 'black' : 'white', by: myId }]);
+    await fbUpdate('wuziqi_rooms/' + roomCode, {
+      moves: next,
+      status: 'finished',
+      winner: isDraw ? 'draw' : (color === BLACK ? 'black' : 'white'),
+      winLine: win || null,
+    });
+    lastAppliedMoveCount = next.length;
+    if (roomData) { roomData.moves = next; }
+  } catch (e) {
+    console.error('结束同步失败', e);
+  }
+}
+
+function undo() {
+  if (mode === 'online') return; // 联机不允许悔棋
+  if (aiThinking || moves.length === 0) return;
+  const steps = ((mode === 'ai-easy' || mode === 'ai-hard') && moves.length >= 2 && moves[moves.length-1][2] === WHITE) ? 2 : 1;
+  for (let i = 0; i < steps; i++) {
+    const m = moves.pop();
+    if (!m) break;
+    board[m[1]][m[0]] = 0;
+  }
+  gameOver = false;
+  winLine = null;
+  currentPlayer = moves.length === 0 ? BLACK : (moves[moves.length-1][2] === BLACK ? WHITE : BLACK);
+  hideOverlay();
+  draw();
+  updateUI();
+}
+
+/* ---- 再来一局 / 离开 ---- */
+async function playAgain() {
+  if (mode === 'online') {
+    if (!isHost) {
+      // 非房主提示等房主重开
+      alert('请等房主开新局');
+      return;
+    }
+    try {
+      await fbUpdate('wuziqi_rooms/' + roomCode, {
+        moves: [], winner: null, winLine: null, status: 'playing', startedAt: Date.now()
+      });
+      initGameState();
+      lastAppliedMoveCount = 0;
+      draw();
+      updateUI();
+    } catch (e) { alert('开新局失败：' + e.message); }
+  } else {
+    restartLocal();
+  }
+}
+function leaveGame() {
+  if (mode === 'online') {
+    leaveRoom();
+  } else {
+    show('lobby');
+  }
+}
+
+/* ---- 胜负判定 ---- */
+function checkWin(x, y, color) {
+  const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+  for (const [dx, dy] of dirs) {
+    let count = 1, start = [x,y], end = [x,y];
+    for (let s = 1; s < 5; s++) {
+      const nx = x + dx*s, ny = y + dy*s;
+      if (nx<0||nx>=SIZE||ny<0||ny>=SIZE||board[ny][nx]!==color) break;
+      count++; end = [nx, ny];
+    }
+    for (let s = 1; s < 5; s++) {
+      const nx = x - dx*s, ny = y - dy*s;
+      if (nx<0||nx>=SIZE||ny<0||ny>=SIZE||board[ny][nx]!==color) break;
+      count++; start = [nx, ny];
+    }
+    if (count >= 5) return [start, end];
+  }
+  return null;
+}
+
+/* ---- AI ---- */
+function scoreLine(count, openEnds) {
+  if (count >= 5) return 1000000;
+  if (count === 4) return openEnds === 2 ? 100000 : (openEnds === 1 ? 10000 : 0);
+  if (count === 3) return openEnds === 2 ? 5000 : (openEnds === 1 ? 500 : 0);
+  if (count === 2) return openEnds === 2 ? 200 : (openEnds === 1 ? 50 : 0);
+  if (count === 1) return openEnds === 2 ? 10 : (openEnds === 1 ? 3 : 0);
+  return 0;
+}
+function evalPoint(x, y, color) {
+  const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+  let score = 0;
+  for (const [dx, dy] of dirs) {
+    let count = 1, open = 0;
+    let s = 1;
+    while (s < 5) {
+      const nx = x + dx*s, ny = y + dy*s;
+      if (nx<0||nx>=SIZE||ny<0||ny>=SIZE) break;
+      if (board[ny][nx] === color) { count++; s++; }
+      else { if (board[ny][nx] === 0) open++; break; }
+    }
+    s = 1;
+    while (s < 5) {
+      const nx = x - dx*s, ny = y - dy*s;
+      if (nx<0||nx>=SIZE||ny<0||ny>=SIZE) break;
+      if (board[ny][nx] === color) { count++; s++; }
+      else { if (board[ny][nx] === 0) open++; break; }
+    }
+    score += scoreLine(count, open);
+  }
+  return score;
+}
+function aiMove() {
+  const level = mode === 'ai-hard' ? 'hard' : 'easy';
+  const color = WHITE, opp = BLACK;
+  if (moves.length === 0) return [Math.floor(SIZE/2), Math.floor(SIZE/2)];
+  const candidates = new Set();
+  for (const [mx, my] of moves) {
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = mx+dx, ny = my+dy;
+        if (nx<0||nx>=SIZE||ny<0||ny>=SIZE) continue;
+        if (board[ny][nx] === 0) candidates.add(ny * SIZE + nx);
+      }
+  }
+  const defWeight = level === 'hard' ? 1.1 : 0.7;
+  const offNoise = level === 'easy' ? 0.4 : 0;
+  let best = null, bestScore = -1;
+  for (const idx of candidates) {
+    const x = idx % SIZE, y = Math.floor(idx / SIZE);
+    let s = evalPoint(x, y, color) + evalPoint(x, y, opp) * defWeight;
+    if (offNoise) s *= (1 - offNoise + Math.random() * offNoise * 2);
+    if (s > bestScore) { bestScore = s; best = [x, y]; }
+  }
+  return best || [Math.floor(SIZE/2), Math.floor(SIZE/2)];
+}
+
+/* ---- UI ---- */
+function updateUI() {
+  document.getElementById('moveCount').textContent = moves.length;
+  const stone = document.getElementById('turnStone');
+  const label = document.getElementById('turnLabel');
+  const sub = document.getElementById('turnSub');
+  stone.className = 'stone-mini ' + (currentPlayer === BLACK ? 'black' : 'white');
+  label.textContent = currentPlayer === BLACK ? '黑棋落子' : '白棋落子';
+  if (gameOver) sub.textContent = '本局已结束';
+  else if (aiThinking) sub.textContent = 'AI 思考中…';
+  else if (mode === 'pvp-local') sub.textContent = (currentPlayer === BLACK ? '玩家 1' : '玩家 2') + ' 的回合';
+  else if (mode === 'online') {
+    const myCol = myColor === 'black' ? BLACK : WHITE;
+    sub.textContent = currentPlayer === myCol ? '你的回合' : '对手回合';
+  }
+  else sub.textContent = currentPlayer === BLACK ? '你的回合' : 'AI 回合';
+
+  const lock = (mode === 'online' && !canIPlaceNow()) || gameOver || aiThinking;
+  document.getElementById('boardWrap').classList.toggle('locked', lock);
+  document.getElementById('undoBtn').disabled =
+    moves.length === 0 || aiThinking || mode === 'online';
+  if (mode === 'online') {
+    const again = document.getElementById('againBtn');
+    again.style.display = isHost ? '' : 'none';
+  } else {
+    document.getElementById('againBtn').style.display = '';
+  }
+}
+
+function showWin(color) {
+  document.getElementById('winText').textContent = (color === BLACK ? '黑棋' : '白棋') + ' 胜！';
+  let sub = '五子连珠';
+  if (mode === 'ai-easy' || mode === 'ai-hard') sub = color === BLACK ? '恭喜你击败 AI' : 'AI 获胜，再来一局？';
+  else if (mode === 'online') {
+    const myCol = myColor === 'black' ? BLACK : WHITE;
+    sub = color === myCol ? '你赢了！' : '对手赢了';
+  }
+  document.getElementById('winSub').textContent = sub;
+  document.getElementById('overlay').classList.add('show');
+}
+function showDraw() {
+  document.getElementById('winText').textContent = '平局';
+  document.getElementById('winSub').textContent = '棋盘已满';
+  document.getElementById('overlay').classList.add('show');
+}
+function hideOverlay() { document.getElementById('overlay').classList.remove('show'); }
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// 启动
+initGameState();
+draw();
+</script>
+
+</body>
+</html>
