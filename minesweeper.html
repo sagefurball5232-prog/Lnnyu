@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>扫雷</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1a1f3a 0%, #2d1b4e 50%, #1a1f3a 100%);
+    color: #f0f0f0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 12px 40px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  h1 {
+    margin: 0 0 16px;
+    font-size: 28px;
+    background: linear-gradient(90deg, #ffd700, #ff8c42, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  /* 控制栏 */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 16px;
+  }
+  .diff-btn, .action-btn {
+    padding: 8px 16px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #f0f0f0;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .diff-btn:hover, .action-btn:hover { background: rgba(255, 255, 255, 0.18); }
+  .diff-btn.active {
+    background: rgba(255, 215, 0, 0.18);
+    border-color: rgba(255, 215, 0, 0.5);
+    color: #ffd700;
+  }
+  .action-btn.flag-mode-on {
+    background: rgba(255, 107, 107, 0.25);
+    border-color: rgba(255, 107, 107, 0.6);
+    color: #ff8c8c;
+  }
+
+  /* 状态栏 */
+  .status {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    background: rgba(0, 0, 0, 0.35);
+    padding: 10px 18px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    margin-bottom: 16px;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    min-width: 280px;
+    justify-content: space-between;
+  }
+  .status .item { display: flex; align-items: center; gap: 6px; font-size: 18px; }
+  .status .label { font-size: 12px; color: #888; }
+  .smiley {
+    font-size: 28px;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  /* 棋盘 */
+  .board-wrap {
+    overflow: auto;
+    max-width: 100vw;
+    padding: 6px;
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .board {
+    display: grid;
+    gap: 2px;
+    touch-action: manipulation;
+  }
+  .cell {
+    width: 30px;
+    height: 30px;
+    background: linear-gradient(135deg, #4a5278, #353b5c);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.1s;
+  }
+  .cell:hover:not(.revealed):not(.flagged) {
+    background: linear-gradient(135deg, #5a6288, #454b6c);
+  }
+  .cell.revealed {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.04);
+    cursor: default;
+  }
+  .cell.flagged { font-size: 18px; }
+  .cell.mine { background: rgba(255, 107, 107, 0.3); }
+  .cell.mine.exploded { background: #ff4444; }
+  .cell.wrong { background: rgba(255, 107, 107, 0.2); }
+
+  /* 数字颜色（经典配色） */
+  .n1 { color: #4fc3f7; }
+  .n2 { color: #81c784; }
+  .n3 { color: #ff8a65; }
+  .n4 { color: #ba68c8; }
+  .n5 { color: #ffb74d; }
+  .n6 { color: #4dd0e1; }
+  .n7 { color: #f48fb1; }
+  .n8 { color: #e0e0e0; }
+
+  /* 高级棋盘需要更小格子，避免溢出 */
+  .board.expert .cell { width: 26px; height: 26px; font-size: 14px; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 22px; }
+    .cell { width: 28px; height: 28px; font-size: 14px; }
+    .board.intermediate .cell { width: 24px; height: 24px; font-size: 13px; }
+    .board.expert .cell { width: 20px; height: 20px; font-size: 11px; }
+  }
+
+  /* 提示文字 */
+  .tip {
+    margin-top: 14px;
+    font-size: 12px;
+    color: #888;
+    text-align: center;
+    max-width: 360px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<h1>💣 扫雷</h1>
+
+<div class="controls">
+  <button class="diff-btn active" data-diff="beginner">初级 9×9</button>
+  <button class="diff-btn" data-diff="intermediate">中级 16×16</button>
+  <button class="diff-btn" data-diff="expert">高级 30×16</button>
+</div>
+
+<div class="status">
+  <div class="item" title="剩余地雷">
+    <span>🚩</span>
+    <span id="mineCount">10</span>
+  </div>
+  <button class="smiley" id="smiley" title="重新开始">🙂</button>
+  <div class="item" title="用时">
+    <span>⏱️</span>
+    <span id="timer">000</span>
+  </div>
+</div>
+
+<div class="controls">
+  <button class="action-btn" id="flagModeBtn">🚩 插旗模式：关</button>
+  <button class="action-btn" id="restartBtn">↻ 重开</button>
+</div>
+
+<div class="board-wrap">
+  <div class="board" id="board"></div>
+</div>
+
+<div class="tip">
+  电脑：左键挖开，右键插旗。<br>
+  手机：点击挖开；开启「插旗模式」后点击插旗，或长按格子插旗。<br>
+  数字代表周围 8 格的地雷数；首次点击保证安全。
+</div>
+
+<script>
+const DIFFICULTIES = {
+  beginner:     { rows: 9,  cols: 9,  mines: 10 },
+  intermediate: { rows: 16, cols: 16, mines: 40 },
+  expert:       { rows: 16, cols: 30, mines: 99 },
+};
+
+let cfg = DIFFICULTIES.beginner;
+let grid = [];          // 每格 { mine, revealed, flagged, count }
+let flagMode = false;
+let gameOver = false;
+let firstClick = true;
+let flagsPlaced = 0;
+let revealedCount = 0;
+let startTime = 0;
+let timerId = null;
+
+const boardEl = document.getElementById('board');
+const mineCountEl = document.getElementById('mineCount');
+const timerEl = document.getElementById('timer');
+const smileyEl = document.getElementById('smiley');
+const flagModeBtn = document.getElementById('flagModeBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+// 难度切换
+document.querySelectorAll('.diff-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    cfg = DIFFICULTIES[btn.dataset.diff];
+    boardEl.className = 'board ' + btn.dataset.diff;
+    newGame();
+  });
+});
+
+flagModeBtn.addEventListener('click', () => {
+  flagMode = !flagMode;
+  flagModeBtn.textContent = flagMode ? '🚩 插旗模式：开' : '🚩 插旗模式：关';
+  flagModeBtn.classList.toggle('flag-mode-on', flagMode);
+});
+
+restartBtn.addEventListener('click', newGame);
+smileyEl.addEventListener('click', newGame);
+
+function newGame() {
+  gameOver = false;
+  firstClick = true;
+  flagsPlaced = 0;
+  revealedCount = 0;
+  smileyEl.textContent = '🙂';
+  stopTimer();
+  timerEl.textContent = '000';
+  mineCountEl.textContent = cfg.mines;
+
+  grid = [];
+  for (let r = 0; r < cfg.rows; r++) {
+    const row = [];
+    for (let c = 0; c < cfg.cols; c++) {
+      row.push({ mine: false, revealed: false, flagged: false, count: 0 });
+    }
+    grid.push(row);
+  }
+  renderBoard();
+}
+
+function placeMines(safeR, safeC) {
+  // 在除首点及其周围 8 格之外的位置随机布雷
+  const forbidden = new Set();
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const r = safeR + dr, c = safeC + dc;
+      if (r >= 0 && r < cfg.rows && c >= 0 && c < cfg.cols) {
+        forbidden.add(r * cfg.cols + c);
+      }
+    }
+  }
+  const candidates = [];
+  for (let i = 0; i < cfg.rows * cfg.cols; i++) {
+    if (!forbidden.has(i)) candidates.push(i);
+  }
+  // Fisher-Yates 取前 mines 个
+  const mines = Math.min(cfg.mines, candidates.length);
+  for (let i = 0; i < mines; i++) {
+    const j = i + Math.floor(Math.random() * (candidates.length - i));
+    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    const r = Math.floor(candidates[i] / cfg.cols);
+    const c = candidates[i] % cfg.cols;
+    grid[r][c].mine = true;
+  }
+  // 计算每格周围地雷数
+  for (let r = 0; r < cfg.rows; r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      if (grid[r][c].mine) continue;
+      let cnt = 0;
+      forEachNeighbor(r, c, (nr, nc) => {
+        if (grid[nr][nc].mine) cnt++;
+      });
+      grid[r][c].count = cnt;
+    }
+  }
+}
+
+function forEachNeighbor(r, c, fn) {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < cfg.rows && nc >= 0 && nc < cfg.cols) fn(nr, nc);
+    }
+  }
+}
+
+function renderBoard() {
+  boardEl.style.gridTemplateColumns = `repeat(${cfg.cols}, auto)`;
+  boardEl.innerHTML = '';
+  for (let r = 0; r < cfg.rows; r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.r = r;
+      cell.dataset.c = c;
+      attachCellEvents(cell, r, c);
+      boardEl.appendChild(cell);
+    }
+  }
+  updateAllCells();
+}
+
+function updateAllCells() {
+  const cells = boardEl.children;
+  for (let i = 0; i < cells.length; i++) {
+    const r = Math.floor(i / cfg.cols);
+    const c = i % cfg.cols;
+    updateCell(cells[i], r, c);
+  }
+}
+
+function getCellEl(r, c) {
+  return boardEl.children[r * cfg.cols + c];
+}
+
+function updateCell(el, r, c) {
+  const g = grid[r][c];
+  el.className = 'cell';
+  el.textContent = '';
+  if (g.flagged && !g.revealed) {
+    el.classList.add('flagged');
+    el.textContent = '🚩';
+    return;
+  }
+  if (!g.revealed) return;
+  el.classList.add('revealed');
+  if (g.mine) {
+    el.classList.add('mine');
+    el.textContent = '💣';
+    return;
+  }
+  if (g.count > 0) {
+    el.textContent = g.count;
+    el.classList.add('n' + g.count);
+  }
+}
+
+function attachCellEvents(cell, r, c) {
+  // 右键插旗
+  cell.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (gameOver) return;
+    toggleFlag(r, c);
+  });
+
+  // 长按插旗（移动端）
+  let pressTimer = null;
+  let longPressFired = false;
+  cell.addEventListener('touchstart', e => {
+    if (gameOver) return;
+    longPressFired = false;
+    pressTimer = setTimeout(() => {
+      longPressFired = true;
+      toggleFlag(r, c);
+      if (navigator.vibrate) navigator.vibrate(30);
+    }, 350);
+  }, { passive: true });
+  cell.addEventListener('touchend', e => {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+  });
+  cell.addEventListener('touchmove', e => {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+  });
+
+  // 左键
+  cell.addEventListener('click', e => {
+    if (gameOver) return;
+    if (longPressFired) { longPressFired = false; return; }
+    if (flagMode) {
+      toggleFlag(r, c);
+    } else {
+      reveal(r, c);
+    }
+  });
+
+  // 双击和合标记：已打开的数字，左+右键（或双击）= 若周围旗数等于数字则自动展开剩余格
+  cell.addEventListener('dblclick', e => {
+    if (gameOver) return;
+    chord(r, c);
+  });
+}
+
+function toggleFlag(r, c) {
+  const g = grid[r][c];
+  if (g.revealed) return;
+  if (!g.flagged && flagsPlaced >= cfg.mines) {
+    // 旗子上限：可以暂时允许，但提示一下；这里我们仍然允许超过，但更新计数
+  }
+  g.flagged = !g.flagged;
+  flagsPlaced += g.flagged ? 1 : -1;
+  mineCountEl.textContent = cfg.mines - flagsPlaced;
+  updateCell(getCellEl(r, c), r, c);
+}
+
+function reveal(r, c) {
+  const g = grid[r][c];
+  if (g.revealed || g.flagged) return;
+
+  if (firstClick) {
+    placeMines(r, c);
+    firstClick = false;
+    startTimer();
+  }
+
+  if (g.mine) {
+    g.revealed = true;
+    gameOver = true;
+    revealAllMines(r, c);
+    smileyEl.textContent = '😵';
+    stopTimer();
+    return;
+  }
+
+  // 洪水填充
+  const stack = [[r, c]];
+  while (stack.length) {
+    const [cr, cc] = stack.pop();
+    const cell = grid[cr][cc];
+    if (cell.revealed || cell.flagged) continue;
+    cell.revealed = true;
+    revealedCount++;
+    updateCell(getCellEl(cr, cc), cr, cc);
+    if (cell.count === 0) {
+      forEachNeighbor(cr, cc, (nr, nc) => {
+        if (!grid[nr][nc].revealed && !grid[nr][nc].flagged && !grid[nr][nc].mine) {
+          stack.push([nr, nc]);
+        }
+      });
+    }
+  }
+  checkWin();
+}
+
+function chord(r, c) {
+  const g = grid[r][c];
+  if (!g.revealed || g.count === 0) return;
+  let flagCount = 0;
+  forEachNeighbor(r, c, (nr, nc) => { if (grid[nr][nc].flagged) flagCount++; });
+  if (flagCount === g.count) {
+    forEachNeighbor(r, c, (nr, nc) => {
+      if (!grid[nr][nc].flagged && !grid[nr][nc].revealed) reveal(nr, nc);
+    });
+  }
+}
+
+function revealAllMines(boomR, boomC) {
+  for (let r = 0; r < cfg.rows; r++) {
+    for (let c = 0; c < cfg.cols; c++) {
+      const g = grid[r][c];
+      const el = getCellEl(r, c);
+      if (g.mine && !g.flagged) {
+        g.revealed = true;
+        updateCell(el, r, c);
+        if (r === boomR && c === boomC) el.classList.add('exploded');
+      } else if (!g.mine && g.flagged) {
+        el.classList.add('wrong');
+        el.textContent = '❌';
+      }
+    }
+  }
+}
+
+function checkWin() {
+  const safeCells = cfg.rows * cfg.cols - cfg.mines;
+  if (revealedCount >= safeCells) {
+    gameOver = true;
+    smileyEl.textContent = '😎';
+    stopTimer();
+    // 自动给剩余未插旗的地雷插旗
+    for (let r = 0; r < cfg.rows; r++) {
+      for (let c = 0; c < cfg.cols; c++) {
+        if (grid[r][c].mine && !grid[r][c].flagged) {
+          grid[r][c].flagged = true;
+          updateCell(getCellEl(r, c), r, c);
+        }
+      }
+    }
+    mineCountEl.textContent = 0;
+    setTimeout(() => alert('🎉 胜利！用时 ' + timerEl.textContent + ' 秒'), 50);
+  }
+}
+
+function startTimer() {
+  startTime = Date.now();
+  timerId = setInterval(() => {
+    const s = Math.min(999, Math.floor((Date.now() - startTime) / 1000));
+    timerEl.textContent = String(s).padStart(3, '0');
+  }, 200);
+}
+function stopTimer() {
+  if (timerId) { clearInterval(timerId); timerId = null; }
+}
+
+// 阻止整个棋盘的默认右键菜单
+boardEl.addEventListener('contextmenu', e => e.preventDefault());
+
+newGame();
+</script>
+
+</body>
+</html>

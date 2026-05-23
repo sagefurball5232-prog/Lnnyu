@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>游戏合集</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(135deg, #1a1f3a 0%, #2d1b4e 50%, #1a1f3a 100%);
+    color: #f0f0f0;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ============ 顶部导航 ============ */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    background: rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .topbar .logo {
+    font-size: 22px;
+    font-weight: bold;
+    background: linear-gradient(90deg, #ffd700, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: 2px;
+  }
+  .back-btn {
+    display: none;
+    padding: 8px 16px;
+    background: rgba(255, 255, 255, 0.15);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 20px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .back-btn:hover { background: rgba(255, 255, 255, 0.25); }
+  .back-btn.show { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* ============ 主页（卡片网格） ============ */
+  .hub {
+    padding: 48px 32px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  .hero {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+  .hero h1 {
+    font-size: 48px;
+    margin: 0 0 12px;
+    background: linear-gradient(90deg, #ffd700, #ff8c42, #ff6b6b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .hero p {
+    font-size: 16px;
+    color: #b8b8d0;
+    margin: 0;
+  }
+
+  .game-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 24px;
+  }
+
+  .game-card {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    padding: 24px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+  }
+  .game-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, transparent 60%, rgba(255, 215, 0, 0.05) 100%);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .game-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(255, 215, 0, 0.4);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4), 0 0 24px rgba(255, 215, 0, 0.15);
+  }
+  .game-card:hover::before { opacity: 1; }
+
+  .game-card.placeholder {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .game-card.placeholder:hover {
+    transform: none;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: none;
+  }
+
+  .game-icon {
+    font-size: 56px;
+    margin-bottom: 12px;
+    line-height: 1;
+  }
+  .game-title {
+    font-size: 22px;
+    font-weight: bold;
+    margin: 0 0 8px;
+    color: #fff;
+  }
+  .game-desc {
+    font-size: 14px;
+    color: #b8b8d0;
+    line-height: 1.5;
+    margin: 0 0 16px;
+    flex-grow: 1;
+  }
+  .game-meta {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 10px;
+    background: rgba(255, 215, 0, 0.15);
+    color: #ffd700;
+    border: 1px solid rgba(255, 215, 0, 0.25);
+  }
+  .tag.multi { background: rgba(102, 187, 106, 0.15); color: #81c784; border-color: rgba(102, 187, 106, 0.25); }
+  .tag.soon  { background: rgba(255, 255, 255, 0.08); color: #888;    border-color: rgba(255, 255, 255, 0.15); }
+
+  /* ============ 子页面（iframe 容器） ============ */
+  .frame-wrap {
+    display: none;
+    position: fixed;
+    top: 60px;  /* 留出顶栏 */
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #000;
+  }
+  .frame-wrap.show { display: block; }
+  .frame-wrap iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+  }
+
+  /* 响应式 */
+  @media (max-width: 600px) {
+    .topbar { padding: 12px 16px; }
+    .topbar .logo { font-size: 18px; }
+    .hub { padding: 32px 16px; }
+    .hero h1 { font-size: 32px; }
+    .game-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶部导航 -->
+<div class="topbar">
+  <div class="logo">🎮 GAME HUB</div>
+  <button class="back-btn" id="backBtn" onclick="goHome()">← 返回主页</button>
+</div>
+
+<!-- 游戏主页 -->
+<div class="hub" id="hub">
+  <div class="hero">
+    <h1>游戏合集</h1>
+    <p>精选小游戏，随时开局</p>
+  </div>
+
+  <div class="game-grid" id="gameGrid">
+    <!-- 卡片由 JS 渲染 -->
+  </div>
+</div>
+
+<!-- 子游戏 iframe 容器 -->
+<div class="frame-wrap" id="frameWrap">
+  <iframe id="gameFrame" src="about:blank" allow="autoplay; fullscreen"></iframe>
+</div>
+
+<script>
+const GAMES = [
+  {
+    id: 'huarong',
+    title: '华容道',
+    icon: '🐎',
+    desc: '三国华容道经典滑块解谜，曹操从重重护卫中突围。8 关传统残局，支持单人和多人对战。',
+    src: 'huarong.html',
+    tags: ['单人', '多人', '解谜'],
+  },
+  {
+    id: 'wuziqi',
+    title: '五子棋',
+    icon: '⚫',
+    desc: '15×15 经典对弈，黑白交锋。内置简单/强力两档 AI，也可双人对战，支持悔棋和提示。',
+    src: 'wuziqi.html',
+    tags: ['单人', '双人', '对弈'],
+  },
+  {
+    id: 'tetris',
+    title: '俄罗斯方块',
+    icon: '🧱',
+    desc: '10×20 经典模式，7-bag 随机、Hold、Next 预览、影子提示。等级递增，电脑键盘和手机触屏都能玩。',
+    src: 'tetris.html',
+    tags: ['单人', '挑战'],
+  },
+  {
+    id: 'minesweeper',
+    title: '扫雷',
+    icon: '💣',
+    desc: '经典扫雷三档难度：初级 9×9、中级 16×16、高级 30×16。首点保护、洪水填充、右键/长按插旗，电脑手机都能玩。',
+    src: 'minesweeper.html',
+    tags: ['单人', '解谜'],
+  },
+  // 后续游戏在这里追加。
+];
+
+function renderGrid() {
+  const grid = document.getElementById('gameGrid');
+  grid.innerHTML = '';
+  GAMES.forEach(g => {
+    const card = document.createElement('div');
+    card.className = 'game-card' + (g.placeholder ? ' placeholder' : '');
+    let tagsHtml = '';
+    if (g.placeholder) {
+      tagsHtml = '<span class="tag soon">敬请期待</span>';
+    } else if (g.tags) {
+      tagsHtml = g.tags.map(t => {
+        const cls = t === '多人' ? 'tag multi' : 'tag';
+        return `<span class="${cls}">${t}</span>`;
+      }).join('');
+    }
+    card.innerHTML = `
+      <div class="game-icon">${g.icon}</div>
+      <div class="game-title">${g.title}</div>
+      <div class="game-desc">${g.desc}</div>
+      <div class="game-meta">${tagsHtml}</div>
+    `;
+    if (!g.placeholder) {
+      card.addEventListener('click', () => openGame(g));
+    }
+    grid.appendChild(card);
+  });
+}
+
+function openGame(g) {
+  document.getElementById('hub').style.display = 'none';
+  document.getElementById('frameWrap').classList.add('show');
+  document.getElementById('backBtn').classList.add('show');
+  document.getElementById('gameFrame').src = g.src;
+  // URL hash 便于刷新后回到原页
+  window.location.hash = '#' + g.id;
+  document.title = g.title + ' · 游戏合集';
+}
+
+function goHome() {
+  document.getElementById('hub').style.display = '';
+  document.getElementById('frameWrap').classList.remove('show');
+  document.getElementById('backBtn').classList.remove('show');
+  document.getElementById('gameFrame').src = 'about:blank';
+  window.location.hash = '';
+  document.title = '游戏合集';
+}
+
+// 启动：检查 URL hash 是否指向某个游戏
+function init() {
+  renderGrid();
+  const hash = window.location.hash.replace('#', '');
+  if (hash) {
+    const g = GAMES.find(x => x.id === hash);
+    if (g) openGame(g);
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  const hash = window.location.hash.replace('#', '');
+  if (!hash) {
+    goHome();
+  } else {
+    const g = GAMES.find(x => x.id === hash);
+    if (g) openGame(g);
+  }
+});
+
+init();
+</script>
+
+</body>
+</html>

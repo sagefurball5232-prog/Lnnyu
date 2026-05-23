@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>华容道大乱斗</title>
+<!-- 多人功能采用 Firebase REST API + 轮询（绕开 WebSocket，适配国内网络） -->
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; min-height: 100%; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; user-select: none; -webkit-user-select: none; }
+body { background: linear-gradient(135deg, #2c3e50 0%, #4a3060 100%); color: #fff; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.screen { width: 100%; max-width: 480px; display: none; flex-direction: column; align-items: center; }
+.screen.active { display: flex; }
+h1 { font-size: 32px; margin-bottom: 6px; letter-spacing: 2px; text-shadow: 0 3px 8px rgba(0,0,0,0.4); }
+h2 { font-size: 22px; margin-bottom: 16px; opacity: 0.9; }
+.subtitle { opacity: 0.7; margin-bottom: 30px; font-size: 14px; }
+.btn { background: linear-gradient(135deg, #ff9a9e, #fad0c4); color: #4a2370; border: none; padding: 14px 32px; font-size: 17px; font-weight: bold; border-radius: 30px; cursor: pointer; margin: 8px 0; box-shadow: 0 4px 14px rgba(0,0,0,0.25); transition: transform 0.1s; width: 100%; max-width: 280px; }
+.btn:active { transform: scale(0.96); }
+.btn.secondary { background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.3); }
+.btn.small { padding: 8px 18px; font-size: 14px; width: auto; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.input { background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); color: #fff; padding: 12px 16px; font-size: 18px; border-radius: 12px; width: 100%; max-width: 280px; text-align: center; margin: 8px 0; letter-spacing: 4px; }
+.input::placeholder { color: rgba(255,255,255,0.5); letter-spacing: normal; }
+.card { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); border-radius: 16px; padding: 20px; width: 100%; margin: 10px 0; backdrop-filter: blur(10px); }
+.notice { background: rgba(255,193,7,0.15); border: 1px solid rgba(255,193,7,0.4); color: #ffe082; padding: 10px 14px; border-radius: 10px; font-size: 13px; margin: 12px 0; }
+
+/* 棋盘 */
+.board-wrap { background: linear-gradient(135deg, #3e2723, #1b0e0a); padding: 10px; border-radius: 14px; box-shadow: inset 0 4px 12px rgba(0,0,0,0.6), 0 0 0 2px rgba(255,215,0,0.2); }
+.board { position: relative; background: #5d4037; border-radius: 8px; background-image:
+  linear-gradient(135deg, rgba(255,215,0,0.05) 0%, transparent 50%),
+  repeating-linear-gradient(45deg, transparent, transparent 8px, rgba(0,0,0,0.05) 8px, rgba(0,0,0,0.05) 16px);
+}
+.exit { position: absolute; bottom: -10px; left: 25%; width: 50%; height: 10px; background: linear-gradient(180deg, #ffd54f, transparent); border-radius: 0 0 8px 8px; box-shadow: 0 0 12px rgba(255,213,79,0.6); }
+/* 棋子基础 */
+.piece {
+  position: absolute;
+  border-radius: 8px;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  font-family: "STKaiti", "KaiTi", "楷体", "STSong", serif;
+  color: #fff;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.7);
+  cursor: grab;
+  transition: left 0.18s, top 0.18s, transform 0.15s;
+  user-select: none; touch-action: none;
+  overflow: hidden;
+}
+.piece::before {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: 8px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(255,255,255,0.25), transparent 50%),
+    radial-gradient(ellipse at 70% 90%, rgba(0,0,0,0.3), transparent 60%);
+}
+.piece::after {
+  content: '';
+  position: absolute; inset: 3px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255,215,0,0.35);
+  pointer-events: none;
+}
+.piece .ornament-top, .piece .ornament-bottom { font-size: 10px; opacity: 0.8; letter-spacing: 1px; z-index: 2; }
+.piece .name-big { font-size: 30px; font-weight: bold; z-index: 2; line-height: 1; margin: 2px 0; }
+.piece .name-sub { font-size: 11px; opacity: 0.85; letter-spacing: 3px; z-index: 2; }
+.piece:active { cursor: grabbing; transform: scale(1.03); }
+/* 各角色配色 */
+.piece.cao  { background: linear-gradient(135deg, #d32f2f 0%, #7a0000 100%); box-shadow: 0 5px 14px rgba(139,0,0,0.7), inset 0 -3px 0 rgba(0,0,0,0.25); }
+.piece.cao::after { border-color: rgba(255,215,0,0.6); border-width: 2px; }
+.piece.cao .name-big { font-size: 38px; color: #fff8dc; }
+.piece.guan { background: linear-gradient(135deg, #388e3c 0%, #1b5e20 100%); box-shadow: 0 5px 14px rgba(27,94,32,0.65), inset 0 -3px 0 rgba(0,0,0,0.25); }
+.piece.guan .name-big { font-size: 30px; color: #fff8dc; }
+.piece.gen.zhang { background: linear-gradient(135deg, #424242 0%, #1a1a1a 100%); box-shadow: 0 4px 12px rgba(0,0,0,0.6), inset 0 -3px 0 rgba(0,0,0,0.3); }
+.piece.gen.zhao  { background: linear-gradient(135deg, #cfd8dc 0%, #607d8b 100%); color: #1a237e; text-shadow: 0 2px 4px rgba(255,255,255,0.5); box-shadow: 0 4px 12px rgba(96,125,139,0.6), inset 0 -3px 0 rgba(0,0,0,0.2); }
+.piece.gen.ma    { background: linear-gradient(135deg, #ff7043 0%, #bf360c 100%); box-shadow: 0 4px 12px rgba(191,54,12,0.6), inset 0 -3px 0 rgba(0,0,0,0.25); }
+.piece.gen.huang { background: linear-gradient(135deg, #ffd54f 0%, #f57f17 100%); color: #3e2723; text-shadow: 0 2px 4px rgba(255,255,255,0.4); box-shadow: 0 4px 12px rgba(245,127,23,0.6), inset 0 -3px 0 rgba(0,0,0,0.2); }
+.piece.bing { background: linear-gradient(135deg, #78909c 0%, #37474f 100%); box-shadow: 0 3px 8px rgba(0,0,0,0.5), inset 0 -2px 0 rgba(0,0,0,0.3); }
+.piece.bing .name-big { font-size: 22px; }
+.piece.bing .name-sub { display: none; }
+.piece.bing .ornament-top { display: none; }
+/* 选中态 / 提示态 */
+.piece.selected { outline: 3px solid #ffeb3b; outline-offset: -1px; box-shadow: 0 0 24px rgba(255, 235, 59, 0.8), 0 5px 14px rgba(0,0,0,0.4); z-index: 50; }
+.piece.hint { animation: hint-pulse 1s ease-in-out infinite; box-shadow: 0 0 0 4px rgba(76,175,80,0.7), 0 0 28px rgba(76,175,80,0.6); z-index: 50; }
+@keyframes hint-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 4px rgba(76,175,80,0.6), 0 0 24px rgba(76,175,80,0.5); }
+  50% { transform: scale(1.04); box-shadow: 0 0 0 6px rgba(76,175,80,0.9), 0 0 32px rgba(76,175,80,0.8); }
+}
+.piece.dragging { transition: none; z-index: 100; opacity: 0.9; }
+/* 提示箭头 */
+.hint-arrow {
+  position: absolute; z-index: 60; pointer-events: none;
+  font-size: 28px; color: #4caf50; text-shadow: 0 0 12px rgba(76,175,80,0.9), 0 2px 4px rgba(0,0,0,0.6);
+  animation: arrow-bounce 0.8s ease-in-out infinite;
+  font-weight: bold;
+}
+@keyframes arrow-bounce {
+  0%, 100% { transform: translate(var(--tx,0), var(--ty,0)); }
+  50% { transform: translate(calc(var(--tx,0) + var(--bx,0)), calc(var(--ty,0) + var(--by,0))); }
+}
+/* 教程提示条 */
+.tutorial-bar { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(76,175,80,0.95); color: #fff; padding: 12px 16px; text-align: center; font-size: 15px; box-shadow: 0 -4px 12px rgba(0,0,0,0.3); z-index: 1000; }
+.tutorial-bar .close { position: absolute; right: 12px; top: 8px; background: rgba(0,0,0,0.2); border: none; color: #fff; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 16px; }
+
+/* HUD */
+.hud { display: flex; justify-content: space-around; width: 100%; margin: 12px 0; font-size: 16px; }
+.hud .stat { background: rgba(0,0,0,0.3); padding: 8px 16px; border-radius: 20px; }
+.hud .stat b { color: #ffeb3b; }
+
+/* 玩家进度 */
+.players-progress { width: 100%; margin-bottom: 10px; }
+.player-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; padding: 8px 12px; background: rgba(0,0,0,0.25); border-radius: 10px; font-size: 14px; }
+.player-row.me { background: rgba(255, 235, 59, 0.15); border: 1px solid rgba(255, 235, 59, 0.3); }
+.player-row .name { flex: 0 0 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-row .bar { flex: 1; height: 16px; background: rgba(255,255,255,0.15); border-radius: 8px; overflow: hidden; position: relative; }
+.player-row .bar > div { height: 100%; background: linear-gradient(90deg, #43a047, #66bb6a); transition: width 0.4s; }
+.player-row .bar .pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.8); z-index: 2; }
+.player-row.won .bar > div { background: linear-gradient(90deg, #ffd700, #ffeb3b); width: 100% !important; }
+.player-row .stats { flex: 0 0 80px; text-align: right; font-size: 12px; opacity: 0.85; }
+
+/* 房间页玩家列表 */
+.player-list { width: 100%; }
+.player-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: rgba(0,0,0,0.2); border-radius: 10px; margin: 6px 0; }
+.player-item .ready { color: #66bb6a; font-weight: bold; }
+.player-item .notready { color: #ff9800; }
+.room-code { font-size: 36px; letter-spacing: 8px; font-weight: bold; color: #ffeb3b; text-align: center; margin: 8px 0; }
+
+/* 结算页 */
+.rank-row { display: flex; justify-content: space-between; padding: 12px 16px; background: rgba(0,0,0,0.25); border-radius: 10px; margin: 6px 0; font-size: 15px; }
+.rank-row.first { background: linear-gradient(135deg, rgba(255,215,0,0.3), rgba(255,193,7,0.15)); border: 1px solid rgba(255,215,0,0.5); }
+.rank-row .place { font-weight: bold; font-size: 18px; width: 30px; }
+
+.row { display: flex; gap: 10px; width: 100%; max-width: 280px; }
+.row .btn { flex: 1; }
+
+/* 关卡选择 */
+.level-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; width: 100%; margin: 16px 0; }
+.level-card { background: linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); border: 1px solid rgba(255,255,255,0.2); border-radius: 14px; padding: 14px; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; position: relative; }
+.level-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.3); }
+.level-card:active { transform: scale(0.97); }
+.level-card .lv-num { font-size: 13px; color: #ffeb3b; font-weight: bold; letter-spacing: 1px; }
+.level-card .lv-name { font-size: 18px; font-weight: bold; margin: 4px 0; font-family: "STKaiti","KaiTi","楷体",serif; }
+.level-card .lv-desc { font-size: 12px; opacity: 0.75; line-height: 1.4; min-height: 32px; }
+.level-card .lv-stars { font-size: 12px; color: #ffd54f; margin-top: 6px; }
+.level-card .lv-best { font-size: 11px; color: #aeea00; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<!-- ============== 大厅页 ============== -->
+<div class="screen active" id="screen-lobby">
+  <h1>华容道大乱斗</h1>
+  <p class="subtitle">救出曹操，比谁更快</p>
+  <input class="input" id="nameInput" placeholder="输入你的昵称" maxlength="8">
+  <button class="btn" onclick="goSolo()">单人练习</button>
+  <button class="btn secondary" onclick="goCreate()">创建房间</button>
+  <button class="btn secondary" onclick="goJoin()">加入房间</button>
+  <div id="fbNotice" class="notice" style="display:none;">⚠️ 多人功能需要配置 Firebase（见说明文件 SETUP.md）。单人练习不受影响。</div>
+</div>
+
+<!-- ============== 关卡选择页 ============== -->
+<div class="screen" id="screen-level-select">
+  <h2 id="levelSelectTitle">选择关卡</h2>
+  <p class="subtitle" id="levelSelectHint">挑战不同难度的华容道开局</p>
+  <div class="level-grid" id="levelGrid"></div>
+  <button class="btn secondary" onclick="show('lobby')">返回</button>
+</div>
+
+<!-- ============== 加入房间页 ============== -->
+<div class="screen" id="screen-join">
+  <h2>加入房间</h2>
+  <input class="input" id="codeInput" placeholder="4位房间号" maxlength="4" inputmode="numeric">
+  <button class="btn" onclick="joinRoom()">加入</button>
+  <button class="btn secondary" onclick="show('lobby')">返回</button>
+</div>
+
+<!-- ============== 房间页 ============== -->
+<div class="screen" id="screen-room">
+  <h2>房间</h2>
+  <div class="room-code" id="roomCodeDisplay">----</div>
+  <p class="subtitle">把房间号告诉朋友，等他们加入</p>
+  <div class="card" style="text-align:center;font-size:14px;padding:10px;">
+    本局关卡：<b id="roomLevelLabel" style="color:#ffeb3b;">第1关 · 横刀立马</b>
+  </div>
+  <div class="card">
+    <div class="player-list" id="playerList"></div>
+  </div>
+  <button class="btn" id="readyBtn" onclick="toggleReady()">准备</button>
+  <button class="btn" id="startBtn" onclick="hostStart()" style="display:none;">开始游戏</button>
+  <button class="btn secondary" onclick="leaveRoom()">离开房间</button>
+</div>
+
+<!-- ============== 对战页 ============== -->
+<div class="screen" id="screen-game">
+  <h2 id="gameLevelName" style="font-size:18px;margin-bottom:8px;">第1关 · 横刀立马</h2>
+  <div class="hud">
+    <div class="stat">步数 <b id="stepCount">0</b></div>
+    <div class="stat">最优 <b id="optStep">-</b></div>
+    <div class="stat">用时 <b id="timeCount">0</b>s</div>
+  </div>
+  <div class="players-progress" id="playersProgress"></div>
+  <div class="board-wrap">
+    <div class="board" id="board"></div>
+  </div>
+  <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+    <button class="btn small" onclick="showHint()" id="hintBtn">💡 提示</button>
+    <button class="btn small" onclick="toggleDemo()" id="demoBtn">▶️ 教程演示</button>
+    <button class="btn small secondary" onclick="resetPuzzle()">重开</button>
+    <button class="btn small secondary" onclick="quitGame()">退出</button>
+  </div>
+  <div class="tutorial-bar" id="tutorialBar" style="display:none;">
+    <span id="tutorialText"></span>
+    <button class="close" onclick="closeTutorial()">×</button>
+  </div>
+</div>
+
+<!-- ============== 结算页 ============== -->
+<div class="screen" id="screen-end">
+  <h2 id="endTitle">🎉 胜利！</h2>
+  <div class="card">
+    <div id="rankList"></div>
+  </div>
+  <button class="btn" onclick="rematch()">再来一局</button>
+  <button class="btn secondary" onclick="backToLobby()">回大厅</button>
+</div>
+
+<script>
+/* ===================================================================
+   配置区：要启用多人对战，请去 https://console.firebase.google.com
+   创建项目 → 开启 Realtime Database → 复制下面的配置
+   不配置也能玩单人练习。详细步骤见 SETUP.md
+=================================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyA7iqaOcQMGwAdBkNqUtmFKqyq7tXSkoRQ",
+  authDomain: "lnnyu-82aac.firebaseapp.com",
+  databaseURL: "https://lnnyu-82aac-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "lnnyu-82aac",
+  storageBucket: "lnnyu-82aac.firebasestorage.app",
+  messagingSenderId: "810427991666",
+  appId: "1:810427991666:web:fadcc3a327cbb10d6ba4eb",
+};
+
+/* ===================================================================
+   华容道棋盘逻辑（4列 × 5行）
+   棋子用 {id, type, x, y, w, h} 表示，x/y 是左上角网格坐标
+=================================================================== */
+const COLS = 4, ROWS = 5;
+
+/* ===================================================================
+   10 个关卡定义
+   每个关卡都是 4×5 棋盘，包含：1个曹操(2×2) + 1个关羽(2×1) + 4个将(1×2) + 4个兵(1×1)
+   胜利条件统一：曹操左上角到达 (1, 3)，即从棋盘底部中央出口
+=================================================================== */
+function P(id, type, skin, x, y, w, h, label, sub) {
+  return { id, type, skin, x, y, w, h, label, sub };
+}
+// 通用的4将（张飞、赵云、马超、黄忠），顺序固定，但每关位置不同
+// 在每个关卡中分别命名为 g1-g4 即可（让BFS判断）
+const SKINS = [
+  { skin: 'zhang', label: '张', sub: '翼德' },
+  { skin: 'zhao',  label: '赵', sub: '子龙' },
+  { skin: 'ma',    label: '马', sub: '孟起' },
+  { skin: 'huang', label: '黄', sub: '汉升' },
+];
+// 竖将 1×2
+function G(idx, x, y) {
+  const s = SKINS[idx];
+  return P('g'+(idx+1), 'gen', s.skin, x, y, 1, 2, s.label, s.sub);
+}
+// 横将 2×1
+function GH(idx, x, y) {
+  const s = SKINS[idx];
+  return P('g'+(idx+1), 'gen', s.skin, x, y, 2, 1, s.label, s.sub);
+}
+function CAO(x, y) { return P('cao','cao','',x,y,2,2,'曹','丞相'); }
+function GUAN(x, y, w, h) { return P('guan','guan','',x,y,w,h,'关','武圣'); }
+function B(i, x, y) { return P('b'+i,'bing','',x,y,1,1,'兵',''); }
+
+// 注：所有关卡共用上述 piece 形状/类型规则。
+// 8 个关卡按"三国华容道常见布局"经典残局录入。每关独立写出兵阵摆放。
+// 棋盘 4 列 × 5 行（x:0-3, y:0-4），曹操 2×2 须移至左上角 (1,3) 即占
+// (1,3)(2,3)(1,4)(2,4) 为胜。
+// SKINS 下标: 0=张飞, 1=赵云, 2=马超, 3=黄忠
+
+// L1 横刀立马（0横 - 最经典开局，81 步通关）
+function lv_hengdao() {
+  return [
+    CAO(1,0),
+    G(2,0,0),                  // 马超 vert (0,0)(0,1)
+    G(1,3,0),                  // 赵云 vert (3,0)(3,1)
+    GUAN(1,2,2,1),             // 关羽 horiz (1,2)(2,2)
+    G(0,0,2),                  // 张飞 vert (0,2)(0,3)
+    G(3,3,2),                  // 黄忠 vert (3,2)(3,3)
+    B(1,1,3), B(2,2,3), B(3,0,4), B(4,3,4),
+  ];
+}
+
+// L2 将拥曹营（曹操顶部，四将分两层竖置围拢，关羽底部）
+function lv_jiangyong() {
+  return [
+    CAO(1,0),
+    G(2,0,1),                  // 马超 vert (0,1)(0,2)
+    G(1,3,1),                  // 赵云 vert (3,1)(3,2)
+    G(0,1,2),                  // 张飞 vert (1,2)(1,3)
+    G(3,2,2),                  // 黄忠 vert (2,2)(2,3)
+    GUAN(1,4,2,1),             // 关羽 horiz (1,4)(2,4)
+    B(1,0,3), B(2,3,3), B(3,0,4), B(4,3,4),
+    // 空格: (0,0) (3,0)
+  ];
+}
+
+// L3 水泄不通（4 将多排横置，几乎堵死棋盘）
+function lv_shuixie() {
+  return [
+    CAO(1,0),
+    G(3,0,0),                  // 黄忠 vert (0,0)(0,1)
+    GUAN(0,2,2,1),             // 关羽 horiz (0,2)(1,2)
+    GH(0,2,2),                 // 张飞 horiz (2,2)(3,2)
+    GH(1,0,3),                 // 赵云 horiz (0,3)(1,3)
+    GH(2,2,3),                 // 马超 horiz (2,3)(3,3)
+    B(1,3,0), B(2,3,1), B(3,0,4), B(4,3,4),
+    // 空格: (1,4) (2,4)
+  ];
+}
+
+// L4 峰回路转（曹操在左侧，将横竖混合，路径迂回）
+function lv_fenghui() {
+  return [
+    CAO(0,1),                  // 曹操 (0,1)(1,1)(0,2)(1,2)
+    G(1,3,0),                  // 赵云 vert (3,0)(3,1)
+    G(2,2,1),                  // 马超 vert (2,1)(2,2)
+    G(3,3,2),                  // 黄忠 vert (3,2)(3,3)
+    GUAN(0,3,2,1),             // 关羽 horiz (0,3)(1,3)
+    GH(0,1,4),                 // 张飞 horiz (1,4)(2,4)
+    B(1,0,0), B(2,1,0), B(3,2,0), B(4,3,4),
+    // 空格: (2,3) (0,4)
+  ];
+}
+
+// L5 一路进军（兵阵集中四角，四将整齐分列）
+function lv_yilu() {
+  return [
+    CAO(1,0),
+    G(0,0,0),                  // 张飞 vert (0,0)(0,1)
+    G(1,0,2),                  // 赵云 vert (0,2)(0,3)
+    G(2,1,2),                  // 马超 vert (1,2)(1,3)
+    G(3,2,2),                  // 黄忠 vert (2,2)(2,3)
+    GUAN(1,4,2,1),             // 关羽 horiz (1,4)(2,4)
+    B(1,3,0), B(2,3,1), B(3,0,4), B(4,3,4),
+    // 空格: (3,2) (3,3)
+  ];
+}
+
+// L6 井底之蛙（关羽压顶，马黄夹岸，张赵横阻 — 曹操被困中央）
+function lv_jingdi() {
+  return [
+    CAO(1,1),                  // 曹操 (1,1)(2,1)(1,2)(2,2)
+    GUAN(1,0,2,1),             // 关羽 horiz (1,0)(2,0)
+    G(2,0,1),                  // 马超 vert (0,1)(0,2)
+    G(3,3,1),                  // 黄忠 vert (3,1)(3,2)
+    GH(0,1,3),                 // 张飞 horiz (1,3)(2,3)
+    GH(1,1,4),                 // 赵云 horiz (1,4)(2,4)
+    B(1,0,0), B(2,3,0), B(3,0,3), B(4,3,3),
+    // 空格: (0,4) (3,4)
+  ];
+}
+
+// L7 过五关（四将横置成五层屏障，曹操须连过五关）
+function lv_guowu() {
+  return [
+    CAO(1,0),
+    GH(3,0,2),                 // 黄忠 horiz (0,2)(1,2)
+    GH(0,2,2),                 // 张飞 horiz (2,2)(3,2)
+    GH(1,0,3),                 // 赵云 horiz (0,3)(1,3)
+    GH(2,2,3),                 // 马超 horiz (2,3)(3,3)
+    GUAN(1,4,2,1),             // 关羽 horiz (1,4)(2,4)
+    B(1,0,0), B(2,3,0), B(3,0,1), B(4,3,1),
+    // 空格: (0,4) (3,4)
+  ];
+}
+
+// L8 夹道藏兵（曹操困左上，三将贴身护卫，关羽镇守底部左角）
+function lv_jiadao() {
+  return [
+    CAO(0,0),
+    G(3,3,0),                  // 黄忠 vert (3,0)(3,1)
+    G(0,0,2),                  // 张飞 vert (0,2)(0,3)
+    G(1,1,2),                  // 赵云 vert (1,2)(1,3)
+    G(2,2,2),                  // 马超 vert (2,2)(2,3)
+    GUAN(0,4,2,1),             // 关羽 horiz (0,4)(1,4)
+    B(1,2,0), B(2,2,1), B(3,2,4), B(4,3,4),
+    // 空格: (3,2) (3,3)
+  ];
+}
+
+const LEVELS = [
+  { id: 1, name: '横刀立马', stars: 5, desc: '5星·最经典开局，81步通关',
+    pieces: () => lv_hengdao() },
+  { id: 2, name: '将拥曹营', stars: 4, desc: '4星·四将围拢，关羽镇底',
+    pieces: () => lv_jiangyong() },
+  { id: 3, name: '水泄不通', stars: 5, desc: '5星·将横兵密，几乎堵死',
+    pieces: () => lv_shuixie() },
+  { id: 4, name: '峰回路转', stars: 5, desc: '5星·曹操偏左，路径迂回',
+    pieces: () => lv_fenghui() },
+  { id: 5, name: '一路进军', stars: 4, desc: '4星·四将齐列，长驱直入',
+    pieces: () => lv_yilu() },
+  { id: 6, name: '井底之蛙', stars: 5, desc: '5星·四面合围，曹操难动',
+    pieces: () => lv_jingdi() },
+  { id: 7, name: '过五关', stars: 5, desc: '5星·横将五层屏障，过关斩将',
+    pieces: () => lv_guowu() },
+  { id: 8, name: '夹道藏兵', stars: 4, desc: '4星·三将贴身护卫，曹操困左上',
+    pieces: () => lv_jiadao() },
+];
+
+let currentLevel = 1;
+function getLevel(id) { return LEVELS.find(L => L.id === id) || LEVELS[0]; }
+function initialPieces(levelId) {
+  const L = getLevel(levelId || currentLevel);
+  return L.pieces().map(p => ({...p}));
+}
+
+let pieces = [];
+let cellSize = 70;
+let steps = 0;
+let startTime = 0;
+let timerId = null;
+let selectedPiece = null;
+let myWon = false;
+// 教程/提示状态
+let hintPieceId = null;
+let hintDir = null;
+let demoPlaying = false;
+let cachedSolution = null; // 缓存初始局面的最优解
+let optimalSteps = null;   // 当前局面到通关的最优步数
+let initialOptimal = null; // 本局开始时的最优步数（分母）
+let optRecalcTimer = null;
+
+// 判断指定区域(x,y,w,h)是否在棋盘内且不与其他棋子(排除exceptId)重叠
+function canPlace(x, y, w, h, exceptId) {
+  if (x < 0 || y < 0 || x + w > COLS || y + h > ROWS) return false;
+  for (const p of pieces) {
+    if (p.id === exceptId) continue;
+    if (x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y) return false;
+  }
+  return true;
+}
+
+function tryMove(piece, dx, dy) {
+  if (myWon) return false;
+  const nx = piece.x + dx, ny = piece.y + dy;
+  if (!canPlace(nx, ny, piece.w, piece.h, piece.id)) return false;
+  piece.x = nx; piece.y = ny;
+  steps++;
+  document.getElementById('stepCount').textContent = steps;
+  // 用户手动移动 → 清除提示
+  if (hintPieceId === piece.id) { hintPieceId = null; hintDir = null; }
+  renderPieces();
+  syncProgress();
+  scheduleOptRecalc();
+  checkWin();
+  return true;
+}
+
+/* ===================================================================
+   BFS 求解器（找到从给定局面到通关的最短步数）
+=================================================================== */
+function gridSig(ps) {
+  // 4列 x 5行 网格签名，每格标识类型
+  const g = ['....','....','....','....','....'].map(r => r.split(''));
+  for (const p of ps) {
+    const m = p.type === 'cao' ? 'C' : p.type === 'guan' ? 'G' : p.type === 'gen' ? 'V' : 'b';
+    for (let dy = 0; dy < p.h; dy++)
+      for (let dx = 0; dx < p.w; dx++)
+        g[p.y+dy][p.x+dx] = m;
+  }
+  return g.map(r => r.join('')).join('');
+}
+function isWinState(ps) {
+  const c = ps.find(p => p.id === 'cao');
+  return c && c.x === 1 && c.y === 3;
+}
+function canPlaceOn(ps, x, y, w, h, exceptId) {
+  if (x < 0 || y < 0 || x + w > COLS || y + h > ROWS) return false;
+  for (const p of ps) {
+    if (p.id === exceptId) continue;
+    if (x < p.x + p.w && x + w > p.x && y < p.y + p.h && y + h > p.y) return false;
+  }
+  return true;
+}
+function solveBFS(startPieces, maxStates = 200000) {
+  const start = startPieces.map(p => ({...p}));
+  if (isWinState(start)) return [];
+  const startKey = gridSig(start);
+  const parent = new Map(); // key -> {prev, move, pieces}
+  parent.set(startKey, { prev: null, move: null, pieces: start });
+  const queue = [startKey];
+  let head = 0, count = 0;
+  while (head < queue.length && count < maxStates) {
+    const key = queue[head++];
+    const { pieces: cur } = parent.get(key);
+    count++;
+    for (const p of cur) {
+      for (const [dx, dy] of [[0,-1],[0,1],[-1,0],[1,0]]) {
+        if (!canPlaceOn(cur, p.x+dx, p.y+dy, p.w, p.h, p.id)) continue;
+        const np = cur.map(q => q.id === p.id ? { ...q, x: q.x+dx, y: q.y+dy } : q);
+        const nk = gridSig(np);
+        if (parent.has(nk)) continue;
+        parent.set(nk, { prev: key, move: { id: p.id, dx, dy }, pieces: np });
+        if (isWinState(np)) {
+          const moves = [];
+          let cur2 = nk;
+          while (cur2 !== startKey) {
+            const v = parent.get(cur2);
+            moves.unshift(v.move);
+            cur2 = v.prev;
+          }
+          return moves;
+        }
+        queue.push(nk);
+      }
+    }
+  }
+  return null;
+}
+
+// 计算并更新HUD的"最优"显示
+function updateOptimalDisplay() {
+  const $opt = document.getElementById('optStep');
+  if (!$opt) return;
+  $opt.textContent = '...';
+  // 异步运行，避免阻塞
+  setTimeout(() => {
+    const sol = solveBFS(pieces.map(p => ({...p})));
+    if (sol === null) { $opt.textContent = '?'; optimalSteps = null; }
+    else {
+      optimalSteps = sol.length;
+      $opt.textContent = String(sol.length);
+      if (initialOptimal === null || initialOptimal === 0) initialOptimal = sol.length;
+      syncProgress();
+    }
+  }, 30);
+}
+
+// 节流重算：每次移动后调用，600ms 内多次只算最后一次
+function scheduleOptRecalc() {
+  if (optRecalcTimer) clearTimeout(optRecalcTimer);
+  optRecalcTimer = setTimeout(() => {
+    optRecalcTimer = null;
+    const sol = solveBFS(pieces.map(p => ({...p})));
+    if (sol !== null) {
+      optimalSteps = sol.length;
+      const $opt = document.getElementById('optStep');
+      if ($opt) $opt.textContent = String(sol.length);
+      if (initialOptimal === null || initialOptimal === 0) initialOptimal = sol.length;
+      // 每次重算都同步进度（允许倒退）
+      syncProgress();
+    }
+  }, 600);
+}
+
+// 计算当前进度百分比（0-100，精确到 0.1，可以倒退）
+function getProgressPct() {
+  if (myWon) return 100;
+  if (!initialOptimal || optimalSteps === null) return 0;
+  const done = initialOptimal - optimalSteps;
+  const pct = done / initialOptimal * 100;
+  return Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+}
+
+/* ===================================================================
+   提示 / 演示
+=================================================================== */
+function showHint() {
+  if (myWon || demoPlaying) return;
+  showTutorial('正在计算最优解……');
+  setTimeout(() => {
+    const sol = solveBFS(pieces.map(p => ({...p})));
+    if (!sol || sol.length === 0) {
+      showTutorial(sol === null ? '搜索范围太大，无法求解' : '已经胜利了！');
+      return;
+    }
+    const m = sol[0];
+    hintPieceId = m.id;
+    hintDir = [m.dx, m.dy];
+    optimalSteps = sol.length;
+    document.getElementById('optStep').textContent = String(steps + sol.length);
+    const piece = pieces.find(p => p.id === m.id);
+    const dirText = m.dy === -1 ? '上' : m.dy === 1 ? '下' : m.dx === -1 ? '左' : '右';
+    showTutorial(`把【${piece.label}${piece.sub || ''}】往${dirText}推一格（最快还需 ${sol.length} 步通关）`);
+    renderPieces();
+  }, 30);
+}
+
+let demoTimer = null;
+function toggleDemo() {
+  if (demoPlaying) {
+    stopDemo();
+    return;
+  }
+  startDemo();
+}
+
+function startDemo() {
+  if (myWon) { resetPuzzle(); }
+  showTutorial('正在计算完整解法……');
+  setTimeout(() => {
+    const sol = solveBFS(pieces.map(p => ({...p})));
+    if (!sol || sol.length === 0) {
+      showTutorial(sol === null ? '搜索范围太大，无法求解' : '已经胜利了！');
+      return;
+    }
+    demoPlaying = true;
+    document.getElementById('demoBtn').textContent = '⏸ 停止演示';
+    let i = 0;
+    const total = sol.length;
+    function playNext() {
+      if (!demoPlaying || i >= sol.length) { stopDemo(); return; }
+      const m = sol[i++];
+      const piece = pieces.find(p => p.id === m.id);
+      if (!piece) { stopDemo(); return; }
+      hintPieceId = piece.id;
+      hintDir = [m.dx, m.dy];
+      const dirText = m.dy === -1 ? '上' : m.dy === 1 ? '下' : m.dx === -1 ? '左' : '右';
+      showTutorial(`第 ${i}/${total} 步：${piece.label}${piece.sub} ${dirText}`);
+      renderPieces();
+      demoTimer = setTimeout(() => {
+        // 实际移动
+        piece.x += m.dx; piece.y += m.dy;
+        steps++;
+        document.getElementById('stepCount').textContent = steps;
+        hintPieceId = null; hintDir = null;
+        renderPieces();
+        if (isWinState(pieces)) {
+          stopDemo();
+          showTutorial(`🎉 完整通关！共 ${total} 步（最优解）`);
+          myWon = true;
+          checkWin();
+          return;
+        }
+        demoTimer = setTimeout(playNext, 350);
+      }, 550);
+    }
+    playNext();
+  }, 30);
+}
+
+function stopDemo() {
+  demoPlaying = false;
+  if (demoTimer) { clearTimeout(demoTimer); demoTimer = null; }
+  document.getElementById('demoBtn').textContent = '▶️ 教程演示';
+  hintPieceId = null; hintDir = null;
+  renderPieces();
+}
+
+function showTutorial(text) {
+  const bar = document.getElementById('tutorialBar');
+  document.getElementById('tutorialText').textContent = text;
+  bar.style.display = 'block';
+}
+function closeTutorial() {
+  document.getElementById('tutorialBar').style.display = 'none';
+  hintPieceId = null; hintDir = null;
+  if (demoPlaying) stopDemo();
+  renderPieces();
+}
+
+// 胜利：曹操左上角到达 (1, 3)，占据 (1,3)-(2,4)
+function checkWin() {
+  const cao = pieces.find(p => p.id === 'cao');
+  if (cao.x === 1 && cao.y === 3) {
+    myWon = true;
+    clearInterval(timerId);
+    const t = Math.floor((Date.now() - startTime) / 1000);
+    syncProgress(true);
+    if (mode === 'solo') {
+      setTimeout(() => showSoloWin(steps, t), 300);
+    }
+    // 多人模式：等所有人完成 or 房主结束
+  }
+}
+
+/* ===================================================================
+   渲染
+=================================================================== */
+function resizeBoard() {
+  const screenW = Math.min(window.innerWidth - 40, 440);
+  cellSize = Math.floor(screenW / COLS);
+  const board = document.getElementById('board');
+  board.style.width  = (cellSize * COLS) + 'px';
+  board.style.height = (cellSize * ROWS) + 'px';
+  renderPieces();
+}
+
+function renderPieces() {
+  const board = document.getElementById('board');
+  [...board.children].forEach(c => { if (!c.classList.contains('exit')) c.remove(); });
+  if (!board.querySelector('.exit')) {
+    const exit = document.createElement('div');
+    exit.className = 'exit';
+    board.appendChild(exit);
+  }
+  for (const p of pieces) {
+    const el = document.createElement('div');
+    el.className = 'piece ' + p.type + (p.skin ? ' ' + p.skin : '');
+    if (selectedPiece && selectedPiece.id === p.id) el.classList.add('selected');
+    if (hintPieceId === p.id) el.classList.add('hint');
+    el.style.width  = (p.w * cellSize - 6) + 'px';
+    el.style.height = (p.h * cellSize - 6) + 'px';
+    el.style.left   = (p.x * cellSize + 3) + 'px';
+    el.style.top    = (p.y * cellSize + 3) + 'px';
+    // 富文本内容
+    if (p.type === 'bing') {
+      el.innerHTML = `<div class="name-big">${p.label}</div>`;
+    } else if (p.type === 'cao') {
+      el.innerHTML = `<div class="ornament-top">◆ 魏 ◆</div><div class="name-big">${p.label}</div><div class="name-sub">${p.sub}</div>`;
+    } else if (p.type === 'guan') {
+      el.innerHTML = `<div class="name-big">${p.label}</div><div class="name-sub">${p.sub}</div>`;
+    } else {
+      el.innerHTML = `<div class="name-big">${p.label}</div><div class="name-sub">${p.sub}</div>`;
+    }
+    attachPieceInput(el, p);
+    board.appendChild(el);
+  }
+  // 渲染提示箭头
+  renderHintArrow();
+}
+
+function renderHintArrow() {
+  const board = document.getElementById('board');
+  const old = board.querySelector('.hint-arrow');
+  if (old) old.remove();
+  if (!hintPieceId || !hintDir) return;
+  const p = pieces.find(pi => pi.id === hintPieceId);
+  if (!p) return;
+  const arrows = { '0,-1': '↑', '0,1': '↓', '-1,0': '←', '1,0': '→' };
+  const key = hintDir[0] + ',' + hintDir[1];
+  const arrow = document.createElement('div');
+  arrow.className = 'hint-arrow';
+  arrow.textContent = arrows[key] || '?';
+  const cx = p.x * cellSize + (p.w * cellSize) / 2;
+  const cy = p.y * cellSize + (p.h * cellSize) / 2;
+  arrow.style.left = (cx - 14) + 'px';
+  arrow.style.top  = (cy - 18) + 'px';
+  // bounce 方向
+  const bx = hintDir[0] * 8, by = hintDir[1] * 8;
+  arrow.style.setProperty('--bx', bx + 'px');
+  arrow.style.setProperty('--by', by + 'px');
+  board.appendChild(arrow);
+}
+
+/* ===================================================================
+   输入：拖拽 + 点击移动
+=================================================================== */
+function attachPieceInput(el, p) {
+  let startX = 0, startY = 0, dragging = false, moved = false;
+
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    startX = e.clientX; startY = e.clientY;
+    dragging = true; moved = false;
+    el.setPointerCapture(e.pointerId);
+  });
+
+  el.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
+  });
+
+  el.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    const absX = Math.abs(dx), absY = Math.abs(dy);
+    const TH = 15;
+    if (absX < TH && absY < TH) {
+      // 点击：选中或尝试推向最近空位
+      selectedPiece = (selectedPiece && selectedPiece.id === p.id) ? null : p;
+      renderPieces();
+    } else {
+      // 拖拽：按方向移动
+      if (absX > absY) {
+        tryMove(p, dx > 0 ? 1 : -1, 0);
+      } else {
+        tryMove(p, 0, dy > 0 ? 1 : -1);
+      }
+      selectedPiece = null;
+    }
+  });
+}
+
+// 键盘支持
+document.addEventListener('keydown', (e) => {
+  if (!selectedPiece) return;
+  const map = { ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0] };
+  if (map[e.key]) {
+    e.preventDefault();
+    tryMove(selectedPiece, map[e.key][0], map[e.key][1]);
+  }
+});
+
+/* ===================================================================
+   屏幕切换
+=================================================================== */
+function show(name) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + name).classList.add('active');
+}
+
+/* ===================================================================
+   单人 / 多人模式
+=================================================================== */
+let mode = 'solo'; // solo | multi
+let playerName = '';
+let myId = '';
+let roomCode = '';
+let isHost = false;
+let roomData = null;
+let unsubRoom = null;
+
+function getName() {
+  const n = document.getElementById('nameInput').value.trim();
+  return n || ('玩家' + Math.floor(Math.random() * 999));
+}
+
+function startSoloGame(levelId) {
+  if (levelId) currentLevel = levelId;
+  mode = 'solo';
+  pieces = initialPieces(currentLevel);
+  steps = 0; myWon = false; selectedPiece = null;
+  hintPieceId = null; hintDir = null; demoPlaying = false;
+  initialOptimal = null; optimalSteps = null;
+  if (optRecalcTimer) { clearTimeout(optRecalcTimer); optRecalcTimer = null; }
+  const L = getLevel(currentLevel);
+  document.getElementById('gameLevelName').textContent = `第${L.id}关 · ${L.name}`;
+  document.getElementById('stepCount').textContent = '0';
+  document.getElementById('timeCount').textContent = '0';
+  document.getElementById('optStep').textContent = '...';
+  document.getElementById('playersProgress').innerHTML = '';
+  document.getElementById('tutorialBar').style.display = 'none';
+  document.getElementById('demoBtn').textContent = '▶️ 教程演示';
+  startTime = Date.now();
+  clearInterval(timerId);
+  timerId = setInterval(() => {
+    if (myWon) return;
+    document.getElementById('timeCount').textContent = Math.floor((Date.now() - startTime) / 1000);
+  }, 200);
+  show('game');
+  setTimeout(() => { resizeBoard(); updateOptimalDisplay(); }, 50);
+}
+
+// 关卡选择流程
+let pendingFlow = 'solo'; // 'solo' | 'create'
+function goSolo() {
+  pendingFlow = 'solo';
+  document.getElementById('levelSelectTitle').textContent = '选择关卡 · 单人练习';
+  document.getElementById('levelSelectHint').textContent = '挑选一个开局开始挑战';
+  renderLevelGrid();
+  show('level-select');
+}
+
+function renderLevelGrid() {
+  const grid = document.getElementById('levelGrid');
+  grid.innerHTML = '';
+  LEVELS.forEach(L => {
+    const card = document.createElement('div');
+    card.className = 'level-card';
+    const bestKey = 'huarong_best_L' + L.id;
+    const best = localStorage.getItem(bestKey);
+    const bestHtml = best ? `<div class="lv-best">最佳: ${best}步</div>` : '';
+    card.innerHTML = `
+      <div class="lv-num">第 ${L.id} 关</div>
+      <div class="lv-name">${L.name}</div>
+      <div class="lv-desc">${L.desc}</div>
+      <div class="lv-stars">${'★'.repeat(L.stars)}${'☆'.repeat(5 - L.stars)}</div>
+      ${bestHtml}
+    `;
+    card.addEventListener('click', () => selectLevel(L.id));
+    grid.appendChild(card);
+  });
+}
+
+function selectLevel(id) {
+  currentLevel = id;
+  if (pendingFlow === 'solo') {
+    startSoloGame(id);
+  } else if (pendingFlow === 'create') {
+    createRoomWithLevel();
+  }
+}
+
+function showSoloWin(s, t) {
+  // 保存本关最佳步数
+  const bestKey = 'huarong_best_L' + currentLevel;
+  const prev = parseInt(localStorage.getItem(bestKey) || '0', 10);
+  let recordHtml = '';
+  if (!prev || s < prev) {
+    localStorage.setItem(bestKey, String(s));
+    recordHtml = '<div style="color:#aeea00;margin-top:8px;">🎉 新纪录！</div>';
+  } else {
+    recordHtml = `<div style="opacity:0.7;margin-top:8px;">本关历史最佳: ${prev}步</div>`;
+  }
+  const L = getLevel(currentLevel);
+  document.getElementById('endTitle').textContent = `🎉 通关！第${L.id}关 · ${L.name}`;
+  document.getElementById('rankList').innerHTML =
+    `<div class="rank-row first"><span class="place">🏆</span><span>${playerName || '你'}</span><span>${s}步 / ${t}秒</span></div>${recordHtml}`;
+  show('end');
+}
+
+function resetPuzzle() {
+  stopDemo();
+  if (mode === 'solo') startSoloGame(currentLevel);
+  else if (confirm('确定重开吗？步数会重置')) {
+    pieces = initialPieces(currentLevel); steps = 0; myWon = false; selectedPiece = null;
+    hintPieceId = null; hintDir = null;
+    initialOptimal = null; optimalSteps = null;
+    if (optRecalcTimer) { clearTimeout(optRecalcTimer); optRecalcTimer = null; }
+    document.getElementById('stepCount').textContent = '0';
+    document.getElementById('tutorialBar').style.display = 'none';
+    startTime = Date.now();
+    renderPieces(); syncProgress(); updateOptimalDisplay();
+  }
+}
+
+function quitGame() {
+  stopDemo();
+  if (mode === 'multi') leaveRoom();
+  else { clearInterval(timerId); document.getElementById('tutorialBar').style.display = 'none'; show('lobby'); }
+}
+
+function backToLobby() { clearInterval(timerId); if (mode === 'multi') leaveRoom(); else show('lobby'); }
+
+function rematch() {
+  if (mode === 'solo') startSoloGame(currentLevel);
+  else if (isHost) hostStart();
+  else show('room');
+}
+
+/* ===================================================================
+   多人：Firebase REST API（绕开 SDK 和 WebSocket，国内可用）
+   原理：所有读写都用 HTTPS REST 端点，订阅用定时轮询代替 WebSocket
+=================================================================== */
+const DB_URL = (FIREBASE_CONFIG.databaseURL || '').replace(/\/$/, '');
+
+async function fbSet(path, data) {
+  const r = await fetch(`${DB_URL}/${path}.json`, {
+    method: 'PUT', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) throw new Error(`PUT ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbGet(path) {
+  const r = await fetch(`${DB_URL}/${path}.json`);
+  if (!r.ok) throw new Error(`GET ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbUpdate(path, data) {
+  const r = await fetch(`${DB_URL}/${path}.json`, {
+    method: 'PATCH', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) throw new Error(`PATCH ${path} 失败: ${r.status}`);
+  return r.json();
+}
+async function fbRemove(path) {
+  const r = await fetch(`${DB_URL}/${path}.json`, { method: 'DELETE' });
+  if (!r.ok) throw new Error(`DELETE ${path} 失败: ${r.status}`);
+  return r.json();
+}
+
+let roomPollId = null;
+let lastRoomSig = '';
+function startRoomPolling(intervalMs = 1500) {
+  if (roomPollId) clearInterval(roomPollId);
+  lastRoomSig = '';
+  const poll = async () => {
+    if (!roomCode) return;
+    try {
+      const data = await fbGet('rooms/' + roomCode);
+      const sig = JSON.stringify(data);
+      if (sig !== lastRoomSig) {
+        lastRoomSig = sig;
+        handleRoomUpdate(data);
+      }
+    } catch (e) { console.warn('[轮询] 错误：', e.message); }
+  };
+  poll();
+  roomPollId = setInterval(poll, intervalMs);
+}
+function stopRoomPolling() {
+  if (roomPollId) { clearInterval(roomPollId); roomPollId = null; }
+}
+
+function fbHasConfig() { return !!FIREBASE_CONFIG.apiKey && !!FIREBASE_CONFIG.databaseURL; }
+
+// 测试连通性（首次进入多人功能时调用）
+async function ensureFb() {
+  if (!fbHasConfig()) {
+    alert('Firebase 未配置（缺 apiKey 或 databaseURL）');
+    return false;
+  }
+  const testUrl = `${DB_URL}/.json?shallow=true`;
+  console.log('[Firebase 连通测试] 请求：', testUrl);
+  try {
+    const r = await fetch(testUrl);
+    console.log('[Firebase 连通测试] 响应状态：', r.status);
+    if (!r.ok) {
+      console.error('[Firebase 连通测试] HTTP 错误：', r.status, await r.text().catch(()=>''));
+      alert('Firebase 返回错误：HTTP ' + r.status + '（可能是数据库规则限制）');
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error('[Firebase 连通测试] 网络错误：', e);
+    alert('Firebase 无法访问：' + e.message + '\n\n你的网络可能拦截了 ' + DB_URL + '\n请确认能否在浏览器直接打开：\n' + testUrl);
+    return false;
+  }
+}
+
+async function goCreate() {
+  if (!fbHasConfig()) { alert('多人功能需要配置 Firebase，详见 SETUP.md'); return; }
+  if (!await ensureFb()) { alert('Firebase 连接失败，请检查网络或 databaseURL'); return; }
+  pendingFlow = 'create';
+  document.getElementById('levelSelectTitle').textContent = '选择关卡 · 创建房间';
+  document.getElementById('levelSelectHint').textContent = '房主选择本局的开局，所有玩家共用';
+  renderLevelGrid();
+  show('level-select');
+}
+
+async function createRoomWithLevel() {
+  playerName = getName();
+  myId = 'p_' + Math.random().toString(36).slice(2, 8);
+  roomCode = String(Math.floor(1000 + Math.random() * 9000));
+  isHost = true;
+  createRoomOnServer();
+}
+
+async function goJoin() {
+  if (!fbHasConfig()) { alert('多人功能需要配置 Firebase，详见 SETUP.md'); return; }
+  if (!await ensureFb()) { alert('Firebase 连接失败，请检查网络或 databaseURL'); return; }
+  show('join');
+}
+
+async function createRoomOnServer() {
+  console.log('[创建房间] 房间号:', roomCode, '玩家:', playerName, '关卡:', currentLevel);
+  try {
+    const writePromise = fbSet('rooms/' + roomCode, {
+      host: myId,
+      status: 'waiting',
+      level: currentLevel,
+      createdAt: Date.now(),
+      players: {
+        [myId]: { name: playerName, ready: false, steps: 0, time: 0, won: false }
+      }
+    });
+    const timeoutPromise = new Promise((_, rej) =>
+      setTimeout(() => rej(new Error('写入超时（8秒）')), 8000)
+    );
+    await Promise.race([writePromise, timeoutPromise]);
+    console.log('[创建房间] 成功');
+    startRoomPolling();
+    show('room');
+    document.getElementById('roomCodeDisplay').textContent = roomCode;
+  } catch (e) {
+    console.error('[创建房间] 失败：', e);
+    alert('创建房间失败：' + (e.message || e) + '\n\n检查 databaseURL 和数据库规则');
+  }
+}
+
+async function joinRoom() {
+  const code = document.getElementById('codeInput').value.trim();
+  if (code.length !== 4) { alert('请输入4位房间号'); return; }
+  try {
+    const data = await fbGet('rooms/' + code);
+    if (!data) { alert('房间不存在'); return; }
+    if (data.status !== 'waiting') { alert('房间已开始或已结束'); return; }
+    const playerCount = data.players ? Object.keys(data.players).length : 0;
+    if (playerCount >= 4) { alert('房间已满'); return; }
+    playerName = getName();
+    myId = 'p_' + Math.random().toString(36).slice(2, 8);
+    roomCode = code; isHost = false;
+    await fbSet(`rooms/${roomCode}/players/${myId}`, {
+      name: playerName, ready: false, steps: 0, time: 0, won: false
+    });
+    startRoomPolling();
+    show('room');
+    document.getElementById('roomCodeDisplay').textContent = roomCode;
+  } catch (e) {
+    alert('加入房间失败：' + e.message);
+    console.error(e);
+  }
+}
+
+function handleRoomUpdate(data) {
+  roomData = data;
+  if (!roomData) return;
+  renderRoom();
+  if (roomData.status === 'playing' && !document.getElementById('screen-game').classList.contains('active')) {
+    startMultiGame();
+  }
+  if (roomData.status === 'playing') {
+    renderPlayersProgress();
+    checkAllDone();
+  }
+  if (roomData.status === 'finished' && !document.getElementById('screen-end').classList.contains('active')) {
+    showMultiEnd();
+  }
+}
+// 兼容旧调用名（renderRoom 等不变）
+function subscribeRoom() { startRoomPolling(); }
+
+function renderRoom() {
+  if (!roomData || !roomData.players) return;
+  if (roomData.level) {
+    currentLevel = roomData.level;
+    const L = getLevel(currentLevel);
+    const lbl = document.getElementById('roomLevelLabel');
+    if (lbl) lbl.textContent = `第${L.id}关 · ${L.name}`;
+  }
+  const list = document.getElementById('playerList');
+  list.innerHTML = '';
+  const players = Object.entries(roomData.players);
+  players.forEach(([id, p]) => {
+    const div = document.createElement('div');
+    div.className = 'player-item';
+    const hostMark = id === roomData.host ? ' 👑' : '';
+    const meMark = id === myId ? ' (你)' : '';
+    div.innerHTML = `<span>${p.name}${hostMark}${meMark}</span><span class="${p.ready ? 'ready' : 'notready'}">${p.ready ? '✓ 已准备' : '未准备'}</span>`;
+    list.appendChild(div);
+  });
+  const allReady = players.length >= 2 && players.every(([_, p]) => p.ready);
+  document.getElementById('startBtn').style.display = (isHost && allReady) ? 'block' : 'none';
+  const me = roomData.players[myId];
+  if (me) document.getElementById('readyBtn').textContent = me.ready ? '取消准备' : '准备';
+}
+
+async function toggleReady() {
+  if (!roomData || !roomData.players[myId]) return;
+  await fbSet(`rooms/${roomCode}/players/${myId}/ready`, !roomData.players[myId].ready);
+}
+
+async function hostStart() {
+  await fbUpdate('rooms/' + roomCode, {
+    status: 'playing',
+    startedAt: Date.now()
+  });
+}
+
+async function leaveRoom() {
+  if (roomCode) {
+    try {
+      await fbRemove(`rooms/${roomCode}/players/${myId}`);
+      if (isHost) {
+        const players = await fbGet(`rooms/${roomCode}/players`);
+        if (players && Object.keys(players).length > 0) {
+          await fbSet(`rooms/${roomCode}/host`, Object.keys(players)[0]);
+        } else {
+          await fbRemove('rooms/' + roomCode);
+        }
+      }
+    } catch (e) { console.error(e); }
+  }
+  stopRoomPolling();
+  clearInterval(timerId);
+  roomCode = ''; isHost = false; roomData = null;
+  show('lobby');
+}
+
+function startMultiGame() {
+  mode = 'multi';
+  if (roomData && roomData.level) currentLevel = roomData.level;
+  pieces = initialPieces(currentLevel);
+  steps = 0; myWon = false; selectedPiece = null;
+  hintPieceId = null; hintDir = null; demoPlaying = false;
+  initialOptimal = null; optimalSteps = null;
+  if (optRecalcTimer) { clearTimeout(optRecalcTimer); optRecalcTimer = null; }
+  const L = getLevel(currentLevel);
+  document.getElementById('gameLevelName').textContent = `第${L.id}关 · ${L.name}`;
+  document.getElementById('stepCount').textContent = '0';
+  document.getElementById('timeCount').textContent = '0';
+  document.getElementById('optStep').textContent = '...';
+  document.getElementById('tutorialBar').style.display = 'none';
+  document.getElementById('demoBtn').textContent = '▶️ 教程演示';
+  startTime = roomData.startedAt || Date.now();
+  clearInterval(timerId);
+  timerId = setInterval(() => {
+    if (myWon) return;
+    document.getElementById('timeCount').textContent = Math.floor((Date.now() - startTime) / 1000);
+  }, 200);
+  show('game');
+  setTimeout(() => { resizeBoard(); updateOptimalDisplay(); }, 50);
+  syncProgress();
+}
+
+async function syncProgress(won = false) {
+  if (mode !== 'multi' || !roomCode) return;
+  const t = Math.floor((Date.now() - startTime) / 1000);
+  try {
+    await fbUpdate(`rooms/${roomCode}/players/${myId}`, {
+      steps, time: t, won: won || myWon, progress: getProgressPct()
+    });
+  } catch (e) { console.error(e); }
+}
+
+function renderPlayersProgress() {
+  if (!roomData || !roomData.players) return;
+  const container = document.getElementById('playersProgress');
+  const players = Object.entries(roomData.players);
+  container.innerHTML = '';
+  players.forEach(([id, p]) => {
+    const div = document.createElement('div');
+    div.className = 'player-row' + (id === myId ? ' me' : '') + (p.won ? ' won' : '');
+    // 进度条用真实进度：(初始最优-当前最优)/初始最优，可倒退，精确到 0.1%
+    // 旧客户端没有 progress 字段时，回退到 0
+    const pct = p.won ? 100 : (typeof p.progress === 'number' ? p.progress : 0);
+    const pctText = pct.toFixed(1) + '%';
+    div.innerHTML = `
+      <span class="name">${p.name}${id === myId ? ' (你)' : ''}</span>
+      <div class="bar"><div style="width:${pct}%"></div><span class="pct">${pctText}</span></div>
+      <span class="stats">${p.won ? '🏆 ' : ''}${p.steps}步/${p.time}s</span>
+    `;
+    container.appendChild(div);
+  });
+}
+
+async function checkAllDone() {
+  if (!isHost || !roomData || !roomData.players) return;
+  const players = Object.values(roomData.players);
+  const someoneWon = players.some(p => p.won);
+  if (someoneWon && roomData.status === 'playing') {
+    setTimeout(async () => {
+      try {
+        const cur = await fbGet('rooms/' + roomCode);
+        if (cur && cur.status === 'playing') {
+          await fbUpdate('rooms/' + roomCode, { status: 'finished' });
+        }
+      } catch (e) { console.error(e); }
+    }, 5000);
+  }
+}
+
+function showMultiEnd() {
+  if (!roomData || !roomData.players) return;
+  clearInterval(timerId);
+  const players = Object.entries(roomData.players).map(([id, p]) => ({ id, ...p }));
+  players.sort((a, b) => {
+    if (a.won && !b.won) return -1;
+    if (!a.won && b.won) return 1;
+    if (a.won && b.won) return a.time - b.time;
+    return b.steps - a.steps;
+  });
+  const list = document.getElementById('rankList');
+  list.innerHTML = '';
+  players.forEach((p, i) => {
+    const div = document.createElement('div');
+    div.className = 'rank-row' + (i === 0 && p.won ? ' first' : '');
+    const place = p.won ? (['🥇','🥈','🥉','4️⃣'][i] || (i+1)) : '—';
+    div.innerHTML = `<span class="place">${place}</span><span>${p.name}${p.id === myId ? ' (你)' : ''}</span><span>${p.won ? `${p.steps}步 / ${p.time}秒` : `未完成 (${p.steps}步)`}</span>`;
+    list.appendChild(div);
+  });
+  document.getElementById('endTitle').textContent = '本局结束';
+  show('end');
+  if (isHost) {
+    setTimeout(async () => {
+      if (!roomCode) return;
+      try {
+        const cur = await fbGet('rooms/' + roomCode);
+        if (!cur) return;
+        const updates = { status: 'waiting' };
+        const ps = cur.players || {};
+        for (const pid in ps) {
+          updates[`players/${pid}/ready`] = false;
+          updates[`players/${pid}/steps`] = 0;
+          updates[`players/${pid}/time`] = 0;
+          updates[`players/${pid}/won`] = false;
+        }
+        await fbUpdate('rooms/' + roomCode, updates);
+      } catch (e) { console.error(e); }
+    }, 100);
+  }
+}
+
+/* ===================================================================
+   初始化
+=================================================================== */
+window.addEventListener('resize', () => { if (document.getElementById('screen-game').classList.contains('active')) resizeBoard(); });
+window.addEventListener('load', () => {
+  if (!fbHasConfig()) document.getElementById('fbNotice').style.display = 'block';
+});
+</script>
+</body>
+</html>
